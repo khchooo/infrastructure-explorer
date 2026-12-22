@@ -1,37 +1,43 @@
 # Decision log — Infrastructure Explorer
 
-Initial state: 2026-12-11. See `docs/TECHNICAL_REQUIREMENTS.md` §17 for the complete decision register and owners. Only explicitly confirmed items are established.
+Initial state: 2026-12-11. See `docs/TECHNICAL_REQUIREMENTS.md` §17 for the complete open-question register and `docs/ARCHITECTURE_BASELINE.md` for full M1 rationale and diagrams. **Only items marked `Confirmed` are approved; `Proposed` and `Open` items require explicit human approval before crossing their gate.**
 
-| ID | Status | Decision |
-|---|---|---|
-| DEC-01 | Established | Architecture knowledge/presentation is the main purpose; live status optional. |
-| DEC-02 | Established | New object builder, reuse, hierarchy and selected-object-only separate detail view. |
-| DEC-03 | Established direction | Video/V4-style neon logical-flow visualization; screenshot-informed navigation. |
-| OQ-01 | Open | Workspace and organization/tenant security boundaries. |
-| OQ-08 | Open | Confirm one canonical containment parent and reusable references, versus multiple ownership parents. |
-| OQ-03 | Open | Confirm stack, approved dependencies and deployment. |
-| OQ-04/05 | Open | Confirm authorization, sensitivity and reveal policy. |
-| OQ-02/09 | Open | Confirm review, publication and snapshot policy. |
+## 1. Confirmed Directions
 
-All remaining proposed decisions are open as specified in §17. No implementation assumptions are approved simply by appearing in this file.
+| ID | Status | Decision | Rationale / Source |
+| --- | --- | --- | --- |
+| `DEC-01` | **Confirmed** | Architecture knowledge & interactive map is the main purpose; Architecture Mode is default; Live Status is optional and never defaults to `Healthy`. | `docs/TECHNICAL_REQUIREMENTS.md` (`E-01`, `FR-VIS-001`, `AC-016`); supersedes V4 HTML default `Healthy` badges. |
+| `DEC-02` | **Confirmed** | Visual Architecture Builder with canonical object reuse, containment hierarchy, and selected-object-only Detailed View with drill-back restoration. | `docs/TECHNICAL_REQUIREMENTS.md` (`E-03`, `E-04`, `BR-003`, `BR-006`). |
+| `DEC-03` | **Confirmed** | Dark navy dotted canvas, category-colored cards, and glowing logical-flow visual language (`reference/Infrastructure_Explorer_Concept_v4.html` direction), bundled offline without public CDNs. | `docs/TECHNICAL_REQUIREMENTS.md` (`E-02`, `FR-VIS-001`–`004`, `NFR-10`). |
 
-## 2026-12-12 extension
-The product owner expressed an enterprise-wide platform ambition; exact expanded scope remains proposed. See `docs/GOVERNANCE_ROADMAP.md`.
+## 2. M1 Architecture & Scope Decision Register (`2026-12-22`)
 
-| ID | Status | Decision |
-|---|---|---|
-| OQ-16 | Open | Jira-centric technical debt authority vs hybrid/local; workflow/risk mapping. |
-| OQ-17 | Open | Debt integration release gate, permissions, synchronization and progress. |
-| OQ-18 | Open | AS-IS/TO-BE model and promotion authority. |
-| OQ-19 | Open | Business process/service source and impact rules. |
-| OQ-20 | Open | Cloud data boundary and dependency approval. |
+| ID | Area | Status | Recommended Proposal | Key Trade-Offs | Blocks `M2`? |
+| --- | --- | --- | --- | --- | --- |
+| `OQ-01` | Workspace / Tenant Scope | **Proposed / Open** | Single internal bank organization with scoped `Workspace` boundaries and explicit cross-workspace `reuse` grants (deny by default). | Avoids multi-tenant SaaS complexity while preserving department/security isolation across shared bank infrastructure. | **YES** (top-level schema & query scope) |
+| `OQ-08` | Canonical Hierarchy | **Proposed / Open** | Single canonical `parent_object_id` forest (`BR-002`) + multi-diagram reuse by reference (`BR-003`). | Guarantees cycle-free recursive drill-down (`BR-006`); cross-cutting business-process links are modeled as typed relationships instead of multiple parents. | **YES** (core `Object` schema & move invariants) |
+| `OQ-03a` | Application Stack | **Proposed / Open** | Modular monolith: **React + TypeScript (Vite)** frontend; backend choice between **Option A: ASP.NET Core (.NET 8 LTS)** *(§11.1 enterprise bank standard)* or **Option B: Node.js 22 + TypeScript (Fastify)** *(single-language stack, preinstalled in remote VM)*. Recommend **Option A (.NET 8 LTS)** if bank IT standardizes on .NET, or **Option B (Node 22/TS)** for fastest remote iteration — **human pick required**. | .NET offers strong enterprise typing and §11.1 alignment but requires SDK installation in remote dev; Node/TS shares DTO types with React and needs zero extra runtime setup in Antigravity remote VMs. | **YES** (must choose backend + frontend stack before scaffolding) |
+| `OQ-03b` | Primary Storage | **Proposed / Open** | **PostgreSQL 16+** single transactional database (strict FKs, recursive CTE cycle checks & dependency traversal, schema-validated `JSONB` custom attributes, built-in full-text search). | Eliminates premature Neo4j/Elasticsearch ops overhead; revisit specialized stores only if `NFR-03` benchmarks show bottlenecks. | **YES** (schema migrations & transactions) |
+| `OQ-03c` | Graph Library | **Proposed / Open** | **React Flow (`@xyflow/react`, MIT)** + **ELK.js (`elkjs`, EPL-2.0)** optional layout + custom SVG/CSS animated logical-flow edges respecting `prefers-reduced-motion`. | Native React cards match V4 UX with permissive OSS licenses (unlike commercial GoJS); requires viewport culling/simplification above 300 nodes (`NFR-02`). | No *(blocks `M3` Builder)* |
+| `OQ-04` | SSO & Authorization | **Proposed / Open** | Server-side **RBAC + Workspace Scope + Clearance** policy middleware (deny by default) starting in `M2` with isolated synthetic Dev Auth stub (`Development`-only); wire corporate **OIDC (Keycloak / Entra ID / ADFS)** in `M8`. | Prevents retrofitting authorization onto the schema/API later while keeping `M2`–`M5` unblocked on bank IAM provisioning. | **Contract YES (`M2`)**; Corporate IdP **No (`M8`)** |
+| `OQ-05` | Sensitivity & Redaction | **Proposed / Open** | Three-tier classification (`Internal`, `Restricted`, `Highly Restricted`), default-OFF server-side DTO projection (no restricted fields in default payloads), explicit audited `reveal` grant, zero real infrastructure secrets stored. | Eliminates `R-02` client-only leaks from day one; final bank classification labels, step-up MFA, and hidden-graph simulation rules defer to `M8`/`M9`. | **Schema/Projection YES (`M2`)**; Step-up MFA **No (`M8`)** |
+| `OQ-02` / `OQ-09` | Publication & Review Policy | **Proposed / Open** | Immutable `Release` + `ReleaseItem` manifests pinning exact object/relationship/diagram revisions; configurable direct-publish (MVP default) or four-eyes reviewer approval (`SoD`) bound to exact revision. | Guarantees reproducible published views and source-diagram provenance without duplicating canonical objects. | No *(blocks `M3` Publish)* |
+| `OQ-06` / `OQ-10` | Hosting & Attachment Storage | **Proposed / Open** | Docker Compose for local/dev/test; containerized internal deployment (Linux VM containers or internal OpenShift/K8s behind bank TLS proxy) + internal S3-compatible protected attachment storage + AV scan hook. | Zero external CDN/cloud runtime dependency (`NFR-10`); exact RPO/RTO, sizing, and S3 bucket policy finalized before `M8` pilot. | No *(blocks `M8`; attachment store before `M5`/`M8`)* |
+| `OQ-21` | Milestone Sequence & Simulation Placement | **Proposed / Open** | Confirm `docs/MILESTONES.md` (`M0`–`M8`) as active delivery plan (superseding §16 ordering while preserving `FR`/`BR`/`AC` IDs) and place **Failure Simulation (§8)** in post-pilot **`M9`**. | Delivers reusable catalog, builder, Enterprise Map, Dependency Explorer provenance, Object Detail/APIs, `EN`/`HY`/`RU`, and AI Agent reference faster; ensures simulation runs only over validated `DependencyRule`s and server-side auth (`M8`). | **Recommended before `M2`** (confirms scope boundary) |
+| `DEC-AGY-01` | Antigravity Role Routing | **Proposed** | Route named orchestrator/specialist roles in `AGENTS.md` to `.agents/skills/<name>/SKILL.md` instead of `.agents/agents/*.md` for cloud Remote Agents sessions. | Verified against official Antigravity docs: Remote Agents auto-load `AGENTS.md` and `.agents/skills/*`, not `.agents/agents/*.md`. | No |
+| `DEC-AGY-02` | Three-Source Data Separation | **Proposed** | Strictly separate (1) Explorer catalog & published relationships, (2) optional read-only Jira Assets/debt (`M6`), and (3) central read-only Live Status adapter (`M7`: `Unknown` when stale/unavailable, `Unmonitored` when unmapped). | Guarantees Architecture Mode works standalone without monitoring or CMDB dependencies (`AC-016`). | No *(enforced across all milestones)* |
 
-## 2026-12-22 M0 Antigravity workspace setup
-Reconciled Antigravity remote workspace setup on branch `setup/antigravity-skills` without locking application frameworks or altering `reference/Infrastructure_Explorer_Concept_v4.html`.
+## 3. Post-M2 Open Governance & Integration Questions
 
-| ID | Status | Decision | Rationale |
-|---|---|---|---|
-| DEC-AGY-01 | Proposed | Route named orchestrator/specialist roles in `AGENTS.md` to `.agents/skills/<name>/SKILL.md` instead of `.agents/agents/*.md` for Remote Agents sessions. | Official Antigravity docs confirm `.agents/agents/*.md` loads on App/CLI/IDE/Remote Control hosts, while cloud Remote Agents auto-load `AGENTS.md` and `.agents/skills/*`. |
-| DEC-AGY-02 | Proposed | Separate three data sources explicitly: (1) Explorer architecture catalog/relationships, (2) optional Jira Assets/debt fixtures, (3) central read-only Live Status adapter (`Unknown` when stale/unavailable, `Unmonitored` when unmapped). | Prevents monitoring or CMDB gaps from blocking or corrupting Architecture Mode. |
-| OQ-21 | Open | Confirm `docs/MILESTONES.md` (`M0`–`M8`) as the active delivery sequence superseding `docs/TECHNICAL_REQUIREMENTS.md` §16 ordering, and decide where §8 failure simulation slots. | Aligns milestone order with the revised Antigravity delivery plan while retaining `FR`/`BR`/`AC` traceability. Confirm in `M1`. |
-| OQ-22 | Open | Confirm removal of redundant root archive `Infrastructure_Explorer_Codex_Package.zip` once extracted `docs/*` and `reference/Infrastructure_Explorer_Concept_v4.html` are reviewed and merged. | Preserved in `M0` to avoid deleting user-uploaded files automatically. |
+| ID | Status | Topic | Required By |
+| --- | --- | --- | --- |
+| `OQ-07` | **Open** | Canonical source-of-truth boundary & field authority for Jira Assets inventory mapping. | Before `M6` real Jira Assets connector |
+| `OQ-11` | **Open** | Final `EN`/`HY`/`RU` terminology glossary and presentation export formats (PNG/SVG/JSON). | Before `M5` acceptance |
+| `OQ-12` | **Open** | Dependency rule ownership, quorum semantics, and hard-cycle policy for isolated failure simulation. | Before `M9` Failure Simulation |
+| `OQ-13` | **Open** | Target monitoring platform API contract, check-mapping authority, and staleness TTL thresholds. | Before `M7` real monitoring connector |
+| `OQ-14` | **Open** | Retirement, access revocation, audit retention, offboarding, and historical redaction policy. | Before `M8` pilot readiness |
+| `OQ-15` | **Open** | Documentation ownership and periodic architecture review cadence. | Before onboarding real internal inventory |
+| `OQ-16` / `OQ-17` | **Open** | Jira-centric technical debt ownership, project/type/JQL mapping, sync cadence, and issue-level visibility enforcement (`docs/GOVERNANCE_ROADMAP.md`). | Before `M6` real Jira debt connector |
+| `OQ-18` / `OQ-19` | **Open** | Planned (`TO-BE`) architecture promotion authority and business-process impact completeness rules (`docs/GOVERNANCE_ROADMAP.md`). | Post-pilot strategic roadmap |
+| `OQ-20` | **Open** | Approved cloud/remote development data boundary and dependency allowlist. | Ongoing / before production approval |
+| `OQ-22` | **Open** | Confirm removal of redundant root archive `Infrastructure_Explorer_Codex_Package.zip` now that baseline files are merged on `main`. | Any cleanup PR after review |
