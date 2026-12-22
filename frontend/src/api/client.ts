@@ -1,0 +1,108 @@
+import type {
+  ApiErrorPayload,
+  CatalogObjectDetail,
+  CatalogObjectSummary,
+  CreateObjectPayload,
+  CreateRelationshipPayload,
+  DevIdentitySummary,
+  ObjectTypeDto,
+  RelationshipDto,
+  RelationshipTypeDto,
+  ReuseGrantDto,
+  WorkspaceDto,
+} from './types';
+
+export class ApiClientError extends Error {
+  status: number;
+  code: string;
+
+  constructor(status: number, payload: ApiErrorPayload) {
+    super(payload.message || `HTTP ${status}`);
+    this.status = status;
+    this.code = payload.code || 'API_ERROR';
+  }
+}
+
+async function request<T>(
+  path: string,
+  devUserId: string | null,
+  init?: RequestInit,
+): Promise<T> {
+  const headers: Record<string, string> = {
+    ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+    ...(init?.headers as Record<string, string> | undefined),
+  };
+  if (devUserId) {
+    headers['X-Dev-User'] = devUserId;
+  }
+
+  const res = await fetch(path, {
+    ...init,
+    headers,
+    cache: 'no-store',
+  });
+
+  if (!res.ok) {
+    let payload: ApiErrorPayload = { code: `HTTP_${res.status}`, message: res.statusText };
+    const rawText = await res.text().catch(() => '');
+    if (rawText) {
+      try {
+        payload = JSON.parse(rawText) as ApiErrorPayload;
+      } catch {
+        payload = { code: `HTTP_${res.status}`, message: `${res.statusText}: ${rawText.slice(0, 160)}` };
+      }
+    }
+    throw new ApiClientError(res.status, payload);
+  }
+
+  return (await res.json()) as T;
+}
+
+export const catalogApi = {
+  listDevIdentities: () => request<DevIdentitySummary[]>('/api/v1/dev/identities', null),
+  listWorkspaces: (userId: string) => request<WorkspaceDto[]>('/api/v1/workspaces', userId),
+  listObjectTypes: (userId: string) => request<ObjectTypeDto[]>('/api/v1/object-types', userId),
+  listRelationshipTypes: (userId: string) => request<RelationshipTypeDto[]>('/api/v1/relationship-types', userId),
+
+  listObjects: (
+    userId: string,
+    params: { search?: string; workspaceId?: string; type?: string; revealSensitive?: boolean },
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.search?.trim()) qs.set('search', params.search.trim());
+    if (params.workspaceId) qs.set('workspaceId', params.workspaceId);
+    if (params.type) qs.set('type', params.type);
+    if (params.revealSensitive) qs.set('revealSensitive', 'true');
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<CatalogObjectSummary[]>(`/api/v1/objects${suffix}`, userId);
+  },
+
+  getObjectDetail: (userId: string, id: string, revealSensitive: boolean) => {
+    const suffix = revealSensitive ? '?revealSensitive=true' : '';
+    return request<CatalogObjectDetail>(`/api/v1/objects/${id}${suffix}`, userId);
+  },
+
+  createObject: (userId: string, body: CreateObjectPayload) =>
+    request<CatalogObjectDetail>('/api/v1/objects', userId, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  moveObject: (userId: string, id: string, newParentObjectId: string | null, expectedRowVersion: number) =>
+    request<CatalogObjectDetail>(`/api/v1/objects/${id}/move`, userId, {
+      method: 'POST',
+      body: JSON.stringify({ newParentObjectId, expectedRowVersion }),
+    }),
+
+  createRelationship: (userId: string, body: CreateRelationshipPayload) =>
+    request<RelationshipDto>('/api/v1/relationships', userId, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  createReuseGrant: (userId: string, objectId: string, targetWorkspaceId: string, reason: string) =>
+    request<ReuseGrantDto>(`/api/v1/objects/${objectId}/reuse-grants`, userId, {
+      method: 'POST',
+      body: JSON.stringify({ targetWorkspaceId, reason }),
+    }),
+};

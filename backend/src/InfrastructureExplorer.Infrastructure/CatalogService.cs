@@ -1,0 +1,919 @@
+using System.Data;
+using System.Text.Json;
+using InfrastructureExplorer.Domain;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace InfrastructureExplorer.Infrastructure;
+
+public sealed record ServiceResult<T>(
+    bool IsSuccess,
+    int StatusCode,
+    T? Value = default,
+    ApiErrorResponse? Error = null)
+{
+    public static ServiceResult<T> Ok(T value) => new(true, 200, value);
+    public static ServiceResult<T> Created(T value) => new(true, 201, value);
+    public static ServiceResult<T> Fail(int statusCode, string code, string message, string? detail = null) =>
+        new(false, statusCode, default, new ApiErrorResponse(code, message, detail));
+}
+
+public sealed class CatalogService(
+    ExplorerDbContext db,
+    AuthorizationPolicyService policy)
+{
+    public async Task<IReadOnlyList<WorkspaceDto>> GetWorkspacesAsync(UserContext user, CancellationToken ct)
+    {
+        var accessibleIds = user.AccessibleWorkspaceIds;
+        var workspaces = await db.Workspaces
+            .AsNoTracking()
+            .Where(w => accessibleIds.Contains(w.Id))
+            .OrderBy(w => w.Key)
+            .ToListAsync(ct);
+
+        return workspaces.Select(w =>
+        {
+            var grant = user.GetWorkspaceGrant(w.Id)!;
+            return new WorkspaceDto(
+                w.Id,
+                w.Key,
+                w.Name,
+                w.Description,
+                w.DefaultClassification.ToString(),
+                grant.Role.ToString(),
+                grant.Clearance.ToString());
+        }).ToList();
+    }
+
+    public async Task<IReadOnlyList<ObjectTypeDto>> GetObjectTypesAsync(CancellationToken ct) =>
+        await db.ObjectTypes
+            .AsNoTracking()
+            .Where(t => t.IsActive)
+            .OrderBy(t => t.Key)
+            .Select(t => new ObjectTypeDto(t.Id, t.Key, t.Name, t.Category, t.AllowedParentTypeKeys, t.SchemaVersion))
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<RelationshipTypeDto>> GetRelationshipTypesAsync(CancellationToken ct) =>
+        await db.RelationshipTypes
+            .AsNoTracking()
+            .OrderBy(t => t.Key)
+            .Select(t => new RelationshipTypeDto(
+                t.Id,
+                t.Key,
+                t.Name,
+                t.AllowedSourceTypeKeys,
+                t.AllowedTargetTypeKeys,
+                t.DefaultFlowCategory,
+                t.IsDirected))
+            .ToListAsync(ct);
+
+    public async Task<ServiceResult<IReadOnlyList<CatalogObjectSummaryDto>>> ListObjectsAsync(
+        UserContext user,
+        string? search,
+        Guid? workspaceId,
+        string? objectTypeKey,
+        bool revealSensitive,
+        CancellationToken ct)
+    {
+        if (revealSensitive && !policy.CanRequestRevealGlobally(user))
+        {
+            await RecordAuditAsync(user.UserId, "REVEAL_SENSITIVE_LIST", "CatalogObject", null, workspaceId, "Denied", "Caller lacks sensitive reveal grant.", ct);
+            return ServiceResult<IReadOnlyList<CatalogObjectSummaryDto>>.Fail(
+                403,
+                "SENSITIVE_REVEAL_DENIED",
+                "Caller is not authorized to reveal sensitive fields.");
+        }
+
+        if (workspaceId.HasValue && !user.HasWorkspaceAccess(workspaceId.Value))
+        {
+            return ServiceResult<IReadOnlyList<CatalogObjectSummaryDto>>.Fail(
+                403,
+                "WORKSPACE_ACCESS_DENIED",
+                "Caller does not have access to the requested workspace.");
+        }
+
+        var utcNow = DateTime.UtcNow;
+        var objects = await db.CatalogObjects
+            .AsNoTracking()
+            .Include(o => o.ObjectType)
+            .Include(o => o.Workspace)
+            .Include(o => o.ParentObject)
+            .Include(o => o.ReuseGrants)
+            .Where(o => o.Lifecycle == RecordLifecycle.Active)
+            .OrderBy(o => o.ObjectKey)
+            .ToListAsync(ct);
+
+        var results = new List<CatalogObjectSummaryDto>();
+        var term = search?.Trim();
+
+        foreach (var obj in objects)
+        {
+            if (!policy.CanReadObject(user, obj, obj.ReuseGrants, utcNow, out var isReusedViaGrant))
+            {
+                continue;
+            }
+
+            if (workspaceId.HasValue)
+            {
+                var belongsToWorkspace = obj.WorkspaceId == workspaceId.Value;
+                var grantedToWorkspace = obj.ReuseGrants.Any(g => g.TargetWorkspaceId == workspaceId.Value && g.IsCurrentlyEffective(utcNow));
+                if (!belongsToWorkspace && !grantedToWorkspace)
+                {
+                    continue;
+                }
+
+                isReusedViaGrant = !belongsToWorkspace && grantedToWorkspace;
+            }
+
+            if (!string.IsNullOrWhiteSpace(objectTypeKey)
+                && !obj.ObjectType.Key.Equals(objectTypeKey.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            // Never match against restricted sensitive fields in search unless explicitly authorized & revealed.
+            var allowRevealForObject = revealSensitive && policy.CanRevealSensitive(user, obj.WorkspaceId);
+            if (!string.IsNullOrWhiteSpace(term))
+            {
+                var matched = obj.ObjectKey.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || obj.Title.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || obj.Description.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || obj.OwnerTeam.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || obj.ObjectType.Key.Contains(term, StringComparison.OrdinalIgnoreCase);
+
+                if (!matched)
+                {
+                    continue;
+                }
+            }
+
+            string? visibleParentKey = null;
+            if (obj.ParentObject is not null)
+            {
+                var parentGrants = await db.ObjectReuseGrants
+                    .AsNoTracking()
+                    .Where(g => g.ObjectId == obj.ParentObject.Id)
+                    .ToListAsync(ct);
+                if (policy.CanReadObject(user, obj.ParentObject, parentGrants, utcNow, out _))
+                {
+                    visibleParentKey = obj.ParentObject.ObjectKey;
+                }
+            }
+
+            results.Add(CatalogProjectionMapper.ToSummary(obj, isReusedViaGrant, allowRevealForObject, visibleParentKey));
+        }
+
+        if (revealSensitive)
+        {
+            await RecordAuditAsync(user.UserId, "REVEAL_SENSITIVE_LIST", "CatalogObject", null, workspaceId, "Allowed", $"Returned {results.Count} authorized objects.", ct);
+        }
+
+        return ServiceResult<IReadOnlyList<CatalogObjectSummaryDto>>.Ok(results);
+    }
+
+    public async Task<ServiceResult<CatalogObjectDetailDto>> GetObjectDetailAsync(
+        UserContext user,
+        Guid id,
+        bool revealSensitive,
+        CancellationToken ct)
+    {
+        var utcNow = DateTime.UtcNow;
+        var obj = await db.CatalogObjects
+            .AsNoTracking()
+            .Include(o => o.ObjectType)
+            .Include(o => o.Workspace)
+            .Include(o => o.ParentObject)
+            .Include(o => o.ReuseGrants).ThenInclude(g => g.TargetWorkspace)
+            .FirstOrDefaultAsync(o => o.Id == id, ct);
+
+        if (obj is null)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
+        }
+
+        if (!policy.CanReadObject(user, obj, obj.ReuseGrants, utcNow, out var isReusedViaGrant))
+        {
+            await RecordAuditAsync(user.UserId, "READ_OBJECT", "CatalogObject", id, obj.WorkspaceId, "Denied", "Unauthorized object read attempt.", ct);
+            return ServiceResult<CatalogObjectDetailDto>.Fail(403, "OBJECT_ACCESS_DENIED", "You are not authorized to access this catalog object.");
+        }
+
+        var allowReveal = false;
+        if (revealSensitive)
+        {
+            if (!policy.CanRevealSensitive(user, obj.WorkspaceId))
+            {
+                await RecordAuditAsync(user.UserId, "REVEAL_SENSITIVE", "CatalogObject", id, obj.WorkspaceId, "Denied", "Missing reveal grant or insufficient clearance.", ct);
+                return ServiceResult<CatalogObjectDetailDto>.Fail(403, "SENSITIVE_REVEAL_DENIED", "You are not authorized to reveal sensitive fields for this object.");
+            }
+
+            allowReveal = true;
+            await RecordAuditAsync(user.UserId, "REVEAL_SENSITIVE", "CatalogObject", id, obj.WorkspaceId, "Allowed", "Authorized sensitive detail reveal.", ct);
+        }
+
+        string? visibleParentKey = null;
+        if (obj.ParentObject is not null)
+        {
+            var parentGrants = await db.ObjectReuseGrants.AsNoTracking().Where(g => g.ObjectId == obj.ParentObject.Id).ToListAsync(ct);
+            if (policy.CanReadObject(user, obj.ParentObject, parentGrants, utcNow, out _))
+            {
+                visibleParentKey = obj.ParentObject.ObjectKey;
+            }
+        }
+
+        // Scoped direct containment children (BR-006: only authorized direct children).
+        var rawChildren = await db.CatalogObjects
+            .AsNoTracking()
+            .Include(c => c.ObjectType)
+            .Include(c => c.ReuseGrants)
+            .Where(c => c.ParentObjectId == obj.Id && c.Lifecycle == RecordLifecycle.Active)
+            .OrderBy(c => c.ObjectKey)
+            .ToListAsync(ct);
+
+        var children = rawChildren
+            .Where(c => policy.CanReadObject(user, c, c.ReuseGrants, utcNow, out _))
+            .Select(c => new ChildObjectRefDto(c.Id, c.ObjectKey, c.Title, c.ObjectType.Key, c.ObjectType.Category, c.Classification.ToString()))
+            .ToList();
+
+        var rawRels = await db.CatalogRelationships
+            .AsNoTracking()
+            .Include(r => r.SourceObject).ThenInclude(o => o.ReuseGrants)
+            .Include(r => r.TargetObject).ThenInclude(o => o.ReuseGrants)
+            .Include(r => r.RelationshipType)
+            .Include(r => r.Workspace)
+            .Where(r => r.Lifecycle == RecordLifecycle.Active && (r.SourceObjectId == obj.Id || r.TargetObjectId == obj.Id))
+            .OrderBy(r => r.RelationshipKey)
+            .ToListAsync(ct);
+
+        var outgoing = new List<RelationshipDto>();
+        var incoming = new List<RelationshipDto>();
+        foreach (var rel in rawRels)
+        {
+            if (!policy.CanReadRelationship(user, rel, rel.SourceObject.ReuseGrants, rel.TargetObject.ReuseGrants, utcNow))
+            {
+                continue;
+            }
+
+            var relReveal = allowReveal && policy.CanRevealSensitive(user, rel.WorkspaceId);
+            var dto = CatalogProjectionMapper.ToRelationshipDto(rel, relReveal);
+            if (rel.SourceObjectId == obj.Id)
+            {
+                outgoing.Add(dto);
+            }
+            else
+            {
+                incoming.Add(dto);
+            }
+        }
+
+        // Only disclose reuse grants for workspaces visible to the caller (or home workspace admins/editors).
+        var canSeeAllGrants = user.HasWorkspaceAccess(obj.WorkspaceId, WorkspaceRole.Editor);
+        var grants = obj.ReuseGrants
+            .Where(g => g.IsCurrentlyEffective(utcNow) && (canSeeAllGrants || user.HasWorkspaceAccess(g.TargetWorkspaceId)))
+            .OrderBy(g => g.TargetWorkspace.Key)
+            .Select(g => new ReuseGrantDto(
+                g.Id,
+                g.ObjectId,
+                obj.ObjectKey,
+                g.TargetWorkspaceId,
+                g.TargetWorkspace.Key,
+                g.TargetWorkspace.Name,
+                g.GrantedBy,
+                g.Reason,
+                g.IsActive,
+                g.CreatedAtUtc,
+                g.ExpiresAtUtc))
+            .ToList();
+
+        var summary = CatalogProjectionMapper.ToSummary(obj, isReusedViaGrant, allowReveal, visibleParentKey);
+        var detail = new CatalogObjectDetailDto(
+            Object: summary,
+            Description: obj.Description,
+            AttributesJson: obj.AttributesJson,
+            CanEdit: policy.CanEditObject(user, obj),
+            CanManageReuseGrants: policy.CanManageReuseGrants(user, obj),
+            DirectChildren: children,
+            OutgoingRelationships: outgoing,
+            IncomingRelationships: incoming,
+            ReuseGrants: grants);
+
+        return ServiceResult<CatalogObjectDetailDto>.Ok(detail);
+    }
+
+    public async Task<ServiceResult<CatalogObjectDetailDto>> CreateObjectAsync(
+        UserContext user,
+        CreateObjectRequest request,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.ObjectKey) || string.IsNullOrWhiteSpace(request.Title))
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "VALIDATION_ERROR", "ObjectKey and Title are required.");
+        }
+
+        var wsGrant = user.GetWorkspaceGrant(request.WorkspaceId);
+        if (wsGrant is null || wsGrant.Role < WorkspaceRole.Editor)
+        {
+            await RecordAuditAsync(user.UserId, "CREATE_OBJECT", "CatalogObject", null, request.WorkspaceId, "Denied", "Caller lacks Editor role in workspace.", ct);
+            return ServiceResult<CatalogObjectDetailDto>.Fail(403, "WORKSPACE_EDIT_DENIED", "Editor role in the target workspace is required to create objects.");
+        }
+
+        if (wsGrant.Clearance < request.Classification)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(403, "CLEARANCE_INSUFFICIENT", "Caller clearance is lower than the requested object classification.");
+        }
+
+        var objectType = await db.ObjectTypes.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Key == request.ObjectTypeKey.Trim() && t.IsActive, ct);
+        if (objectType is null)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_OBJECT_TYPE", $"Unknown or inactive object type '{request.ObjectTypeKey}'.");
+        }
+
+        var normalizedKey = request.ObjectKey.Trim().ToUpperInvariant();
+        if (await db.CatalogObjects.AnyAsync(o => o.ObjectKey == normalizedKey, ct))
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(409, "DUPLICATE_OBJECT_KEY", $"An object with key '{normalizedKey}' already exists.");
+        }
+
+        var attributesJson = string.IsNullOrWhiteSpace(request.AttributesJson) ? "{}" : request.AttributesJson.Trim();
+        if (!IsValidJsonObject(attributesJson))
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_ATTRIBUTES_JSON", "AttributesJson must be a valid JSON object.");
+        }
+
+        if (request.ParentObjectId.HasValue)
+        {
+            var parent = await db.CatalogObjects
+                .AsNoTracking()
+                .Include(p => p.ObjectType)
+                .FirstOrDefaultAsync(p => p.Id == request.ParentObjectId.Value && p.Lifecycle == RecordLifecycle.Active, ct);
+
+            if (parent is null)
+            {
+                return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_PARENT", "Specified parent object does not exist.");
+            }
+
+            if (parent.WorkspaceId != request.WorkspaceId)
+            {
+                return ServiceResult<CatalogObjectDetailDto>.Fail(422, "CROSS_WORKSPACE_PARENT_FORBIDDEN", "Canonical containment parent must belong to the same workspace.");
+            }
+
+            if (objectType.AllowedParentTypeKeys.Length > 0 && !objectType.AllowedParentTypeKeys.Contains(parent.ObjectType.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_PARENT_TYPE", $"Object type '{objectType.Key}' cannot be contained under parent type '{parent.ObjectType.Key}'.");
+            }
+        }
+
+        var now = DateTime.UtcNow;
+        var entity = new CatalogObject
+        {
+            Id = Guid.NewGuid(),
+            ObjectKey = normalizedKey,
+            ObjectTypeId = objectType.Id,
+            WorkspaceId = request.WorkspaceId,
+            ParentObjectId = request.ParentObjectId,
+            Title = request.Title.Trim(),
+            Description = (request.Description ?? string.Empty).Trim(),
+            OwnerTeam = string.IsNullOrWhiteSpace(request.OwnerTeam) ? "Unassigned" : request.OwnerTeam.Trim(),
+            Environment = string.IsNullOrWhiteSpace(request.Environment) ? "Synthetic" : request.Environment.Trim(),
+            Classification = request.Classification,
+            Lifecycle = RecordLifecycle.Active,
+            SensitiveEndpoint = string.IsNullOrWhiteSpace(request.SensitiveEndpoint) ? null : request.SensitiveEndpoint.Trim(),
+            SensitiveNotes = string.IsNullOrWhiteSpace(request.SensitiveNotes) ? null : request.SensitiveNotes.Trim(),
+            AttributesJson = attributesJson,
+            RowVersion = 1,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+        };
+
+        db.CatalogObjects.Add(entity);
+        db.AuditEvents.Add(new AuditEvent
+        {
+            Id = Guid.NewGuid(),
+            ActorId = user.UserId,
+            Action = "CREATE_OBJECT",
+            TargetType = "CatalogObject",
+            TargetId = entity.Id,
+            WorkspaceId = entity.WorkspaceId,
+            Outcome = "Allowed",
+            DetailsRedacted = $"Created {entity.ObjectKey} ({objectType.Key}, {entity.Classification}).",
+            OccurredAtUtc = now,
+        });
+
+        await db.SaveChangesAsync(ct);
+
+        var created = await GetObjectDetailAsync(user, entity.Id, revealSensitive: false, ct);
+        return ServiceResult<CatalogObjectDetailDto>.Created(created.Value!);
+    }
+
+    public async Task<ServiceResult<CatalogObjectDetailDto>> UpdateObjectAsync(
+        UserContext user,
+        Guid id,
+        UpdateObjectRequest request,
+        CancellationToken ct)
+    {
+        var obj = await db.CatalogObjects.FirstOrDefaultAsync(o => o.Id == id, ct);
+        if (obj is null)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
+        }
+
+        if (!policy.CanEditObject(user, obj))
+        {
+            await RecordAuditAsync(user.UserId, "UPDATE_OBJECT", "CatalogObject", id, obj.WorkspaceId, "Denied", "Caller lacks edit permission in home workspace.", ct);
+            return ServiceResult<CatalogObjectDetailDto>.Fail(403, "OBJECT_EDIT_DENIED", "You do not have permission to edit this canonical object.");
+        }
+
+        var homeGrant = user.GetWorkspaceGrant(obj.WorkspaceId)!;
+        if (homeGrant.Clearance < request.Classification)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(403, "CLEARANCE_INSUFFICIENT", "Caller clearance is lower than requested classification.");
+        }
+
+        if (obj.RowVersion != request.ExpectedRowVersion)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", $"Expected rowVersion {request.ExpectedRowVersion}, but current rowVersion is {obj.RowVersion}.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "VALIDATION_ERROR", "Title is required.");
+        }
+
+        var attributesJson = string.IsNullOrWhiteSpace(request.AttributesJson) ? obj.AttributesJson : request.AttributesJson.Trim();
+        if (!IsValidJsonObject(attributesJson))
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_ATTRIBUTES_JSON", "AttributesJson must be a valid JSON object.");
+        }
+
+        obj.Title = request.Title.Trim();
+        obj.Description = (request.Description ?? string.Empty).Trim();
+        obj.OwnerTeam = string.IsNullOrWhiteSpace(request.OwnerTeam) ? obj.OwnerTeam : request.OwnerTeam.Trim();
+        obj.Environment = string.IsNullOrWhiteSpace(request.Environment) ? obj.Environment : request.Environment.Trim();
+        obj.Classification = request.Classification;
+        obj.AttributesJson = attributesJson;
+
+        if (policy.CanRevealSensitive(user, obj.WorkspaceId))
+        {
+            obj.SensitiveEndpoint = string.IsNullOrWhiteSpace(request.SensitiveEndpoint) ? null : request.SensitiveEndpoint.Trim();
+            obj.SensitiveNotes = string.IsNullOrWhiteSpace(request.SensitiveNotes) ? null : request.SensitiveNotes.Trim();
+        }
+
+        obj.RowVersion += 1;
+        obj.UpdatedAtUtc = DateTime.UtcNow;
+
+        db.AuditEvents.Add(new AuditEvent
+        {
+            Id = Guid.NewGuid(),
+            ActorId = user.UserId,
+            Action = "UPDATE_OBJECT",
+            TargetType = "CatalogObject",
+            TargetId = obj.Id,
+            WorkspaceId = obj.WorkspaceId,
+            Outcome = "Allowed",
+            DetailsRedacted = $"Updated {obj.ObjectKey} to rowVersion {obj.RowVersion}.",
+            OccurredAtUtc = obj.UpdatedAtUtc,
+        });
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "Concurrent update conflict detected.");
+        }
+
+        return await GetObjectDetailAsync(user, obj.Id, revealSensitive: false, ct);
+    }
+
+    public async Task<ServiceResult<CatalogObjectDetailDto>> MoveObjectAsync(
+        UserContext user,
+        Guid id,
+        MoveObjectRequest request,
+        CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+
+        var obj = await db.CatalogObjects
+            .Include(o => o.ObjectType)
+            .FirstOrDefaultAsync(o => o.Id == id, ct);
+
+        if (obj is null)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
+        }
+
+        if (!policy.CanEditObject(user, obj))
+        {
+            await tx.RollbackAsync(ct);
+            await RecordAuditAsync(user.UserId, "MOVE_OBJECT", "CatalogObject", id, obj.WorkspaceId, "Denied", "Caller lacks move permission.", ct);
+            return ServiceResult<CatalogObjectDetailDto>.Fail(403, "OBJECT_MOVE_DENIED", "You do not have permission to move this object.");
+        }
+
+        if (obj.RowVersion != request.ExpectedRowVersion)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", $"Expected rowVersion {request.ExpectedRowVersion}, but current rowVersion is {obj.RowVersion}.");
+        }
+
+        if (request.NewParentObjectId == obj.Id)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "CONTAINMENT_CYCLE", "An object cannot be its own containment parent.");
+        }
+
+        if (request.NewParentObjectId.HasValue)
+        {
+            var newParent = await db.CatalogObjects
+                .Include(p => p.ObjectType)
+                .FirstOrDefaultAsync(p => p.Id == request.NewParentObjectId.Value && p.Lifecycle == RecordLifecycle.Active, ct);
+
+            if (newParent is null)
+            {
+                return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_PARENT", "Target parent object does not exist.");
+            }
+
+            if (newParent.WorkspaceId != obj.WorkspaceId)
+            {
+                return ServiceResult<CatalogObjectDetailDto>.Fail(422, "CROSS_WORKSPACE_PARENT_FORBIDDEN", "Containment parent must reside in the same workspace.");
+            }
+
+            if (obj.ObjectType.AllowedParentTypeKeys.Length > 0
+                && !obj.ObjectType.AllowedParentTypeKeys.Contains(newParent.ObjectType.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_PARENT_TYPE", $"Object type '{obj.ObjectType.Key}' cannot be moved under '{newParent.ObjectType.Key}'.");
+            }
+
+            // Walk ancestors to detect multi-hop cycles before commit (backed additionally by DB trigger).
+            var cursorId = newParent.ParentObjectId;
+            var visited = new HashSet<Guid> { newParent.Id };
+            while (cursorId.HasValue)
+            {
+                if (cursorId.Value == obj.Id)
+                {
+                    return ServiceResult<CatalogObjectDetailDto>.Fail(422, "CONTAINMENT_CYCLE", "Moving this object under one of its descendants would create a containment cycle.");
+                }
+
+                if (!visited.Add(cursorId.Value))
+                {
+                    return ServiceResult<CatalogObjectDetailDto>.Fail(422, "CONTAINMENT_CYCLE", "Containment cycle detected in ancestry.");
+                }
+
+                cursorId = await db.CatalogObjects
+                    .Where(x => x.Id == cursorId.Value)
+                    .Select(x => x.ParentObjectId)
+                    .FirstOrDefaultAsync(ct);
+            }
+        }
+
+        obj.ParentObjectId = request.NewParentObjectId;
+        obj.RowVersion += 1;
+        obj.UpdatedAtUtc = DateTime.UtcNow;
+
+        db.AuditEvents.Add(new AuditEvent
+        {
+            Id = Guid.NewGuid(),
+            ActorId = user.UserId,
+            Action = "MOVE_OBJECT",
+            TargetType = "CatalogObject",
+            TargetId = obj.Id,
+            WorkspaceId = obj.WorkspaceId,
+            Outcome = "Allowed",
+            DetailsRedacted = $"Moved {obj.ObjectKey} under parent {request.NewParentObjectId?.ToString() ?? "ROOT"}.",
+            OccurredAtUtc = obj.UpdatedAtUtc,
+        });
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && pg.SqlState == "23514")
+        {
+            await tx.RollbackAsync(ct);
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "CONTAINMENT_CYCLE", "Containment cycle rejected by database constraint.");
+        }
+        catch (PostgresException pg) when (pg.SqlState == "40001")
+        {
+            await tx.RollbackAsync(ct);
+            return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "Concurrent hierarchy move conflict; please retry.");
+        }
+
+        return await GetObjectDetailAsync(user, obj.Id, revealSensitive: false, ct);
+    }
+
+    public async Task<ServiceResult<IReadOnlyList<RelationshipDto>>> ListRelationshipsAsync(
+        UserContext user,
+        Guid? workspaceId,
+        Guid? objectId,
+        bool revealSensitive,
+        CancellationToken ct)
+    {
+        if (revealSensitive && !policy.CanRequestRevealGlobally(user))
+        {
+            return ServiceResult<IReadOnlyList<RelationshipDto>>.Fail(403, "SENSITIVE_REVEAL_DENIED", "Caller is not authorized to reveal sensitive relationship details.");
+        }
+
+        if (workspaceId.HasValue && !user.HasWorkspaceAccess(workspaceId.Value))
+        {
+            return ServiceResult<IReadOnlyList<RelationshipDto>>.Fail(403, "WORKSPACE_ACCESS_DENIED", "Caller does not have access to the requested workspace.");
+        }
+
+        var utcNow = DateTime.UtcNow;
+        var query = db.CatalogRelationships
+            .AsNoTracking()
+            .Include(r => r.SourceObject).ThenInclude(o => o.ReuseGrants)
+            .Include(r => r.TargetObject).ThenInclude(o => o.ReuseGrants)
+            .Include(r => r.RelationshipType)
+            .Include(r => r.Workspace)
+            .Where(r => r.Lifecycle == RecordLifecycle.Active);
+
+        if (workspaceId.HasValue)
+        {
+            query = query.Where(r => r.WorkspaceId == workspaceId.Value);
+        }
+
+        if (objectId.HasValue)
+        {
+            query = query.Where(r => r.SourceObjectId == objectId.Value || r.TargetObjectId == objectId.Value);
+        }
+
+        var items = await query.OrderBy(r => r.RelationshipKey).ToListAsync(ct);
+        var visible = new List<RelationshipDto>();
+
+        foreach (var rel in items)
+        {
+            if (!policy.CanReadRelationship(user, rel, rel.SourceObject.ReuseGrants, rel.TargetObject.ReuseGrants, utcNow))
+            {
+                continue;
+            }
+
+            var allowReveal = revealSensitive && policy.CanRevealSensitive(user, rel.WorkspaceId);
+            visible.Add(CatalogProjectionMapper.ToRelationshipDto(rel, allowReveal));
+        }
+
+        return ServiceResult<IReadOnlyList<RelationshipDto>>.Ok(visible);
+    }
+
+    public async Task<ServiceResult<RelationshipDto>> CreateRelationshipAsync(
+        UserContext user,
+        CreateRelationshipRequest request,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.RelationshipKey))
+        {
+            return ServiceResult<RelationshipDto>.Fail(422, "VALIDATION_ERROR", "RelationshipKey is required.");
+        }
+
+        if (request.SourceObjectId == request.TargetObjectId)
+        {
+            return ServiceResult<RelationshipDto>.Fail(422, "SELF_RELATIONSHIP_FORBIDDEN", "Source and target objects must be distinct.");
+        }
+
+        var wsGrant = user.GetWorkspaceGrant(request.WorkspaceId);
+        if (wsGrant is null || wsGrant.Role < WorkspaceRole.Editor)
+        {
+            await RecordAuditAsync(user.UserId, "CREATE_RELATIONSHIP", "CatalogRelationship", null, request.WorkspaceId, "Denied", "Caller lacks Editor role in workspace.", ct);
+            return ServiceResult<RelationshipDto>.Fail(403, "WORKSPACE_EDIT_DENIED", "Editor role in the relationship workspace is required.");
+        }
+
+        if (wsGrant.Clearance < request.Classification)
+        {
+            return ServiceResult<RelationshipDto>.Fail(403, "CLEARANCE_INSUFFICIENT", "Caller clearance is lower than relationship classification.");
+        }
+
+        var relType = await db.RelationshipTypes.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Key == request.RelationshipTypeKey.Trim(), ct);
+        if (relType is null)
+        {
+            return ServiceResult<RelationshipDto>.Fail(422, "INVALID_RELATIONSHIP_TYPE", $"Unknown relationship type '{request.RelationshipTypeKey}'.");
+        }
+
+        var normalizedKey = request.RelationshipKey.Trim().ToUpperInvariant();
+        if (await db.CatalogRelationships.AnyAsync(r => r.RelationshipKey == normalizedKey, ct))
+        {
+            return ServiceResult<RelationshipDto>.Fail(409, "DUPLICATE_RELATIONSHIP_KEY", $"Relationship key '{normalizedKey}' already exists.");
+        }
+
+        var source = await db.CatalogObjects
+            .AsNoTracking()
+            .Include(o => o.ObjectType)
+            .Include(o => o.ReuseGrants)
+            .FirstOrDefaultAsync(o => o.Id == request.SourceObjectId && o.Lifecycle == RecordLifecycle.Active, ct);
+
+        var target = await db.CatalogObjects
+            .AsNoTracking()
+            .Include(o => o.ObjectType)
+            .Include(o => o.ReuseGrants)
+            .FirstOrDefaultAsync(o => o.Id == request.TargetObjectId && o.Lifecycle == RecordLifecycle.Active, ct);
+
+        if (source is null || target is null)
+        {
+            return ServiceResult<RelationshipDto>.Fail(422, "ENDPOINT_NOT_FOUND", "Both source and target canonical objects must exist and be active.");
+        }
+
+        var utcNow = DateTime.UtcNow;
+
+        // Enforce explicit cross-workspace reuse grants for both endpoints!
+        if (!policy.CanUseObjectInWorkspace(user, source, request.WorkspaceId, source.ReuseGrants, utcNow))
+        {
+            await RecordAuditAsync(user.UserId, "CREATE_RELATIONSHIP", "CatalogRelationship", source.Id, request.WorkspaceId, "Denied", "Unauthorized cross-workspace reuse of source object.", ct);
+            return ServiceResult<RelationshipDto>.Fail(403, "CROSS_WORKSPACE_REUSE_DENIED", "Source object is not authorized for use in this workspace (missing explicit reuse grant or clearance).");
+        }
+
+        if (!policy.CanUseObjectInWorkspace(user, target, request.WorkspaceId, target.ReuseGrants, utcNow))
+        {
+            await RecordAuditAsync(user.UserId, "CREATE_RELATIONSHIP", "CatalogRelationship", target.Id, request.WorkspaceId, "Denied", "Unauthorized cross-workspace reuse of target object.", ct);
+            return ServiceResult<RelationshipDto>.Fail(403, "CROSS_WORKSPACE_REUSE_DENIED", "Target object is not authorized for use in this workspace (missing explicit reuse grant or clearance).");
+        }
+
+        // Enforce typed relationship endpoint compatibility (FR-REL-001, AC-009).
+        if (!relType.AllowedSourceTypeKeys.Contains(source.ObjectType.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            return ServiceResult<RelationshipDto>.Fail(
+                422,
+                "INVALID_RELATIONSHIP_ENDPOINT",
+                $"Relationship type '{relType.Key}' does not allow source type '{source.ObjectType.Key}'. Allowed: {string.Join(", ", relType.AllowedSourceTypeKeys)}.");
+        }
+
+        if (!relType.AllowedTargetTypeKeys.Contains(target.ObjectType.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            return ServiceResult<RelationshipDto>.Fail(
+                422,
+                "INVALID_RELATIONSHIP_ENDPOINT",
+                $"Relationship type '{relType.Key}' does not allow target type '{target.ObjectType.Key}'. Allowed: {string.Join(", ", relType.AllowedTargetTypeKeys)}.");
+        }
+
+        var entity = new CatalogRelationship
+        {
+            Id = Guid.NewGuid(),
+            RelationshipKey = normalizedKey,
+            SourceObjectId = source.Id,
+            TargetObjectId = target.Id,
+            RelationshipTypeId = relType.Id,
+            WorkspaceId = request.WorkspaceId,
+            Protocol = string.IsNullOrWhiteSpace(request.Protocol) ? "Unspecified" : request.Protocol.Trim(),
+            ChannelOrPort = (request.ChannelOrPort ?? string.Empty).Trim(),
+            Purpose = (request.Purpose ?? string.Empty).Trim(),
+            Criticality = string.IsNullOrWhiteSpace(request.Criticality) ? "Standard" : request.Criticality.Trim(),
+            Classification = request.Classification,
+            SensitiveDetails = policy.CanRevealSensitive(user, request.WorkspaceId) && !string.IsNullOrWhiteSpace(request.SensitiveDetails)
+                ? request.SensitiveDetails.Trim()
+                : null,
+            Lifecycle = RecordLifecycle.Active,
+            RowVersion = 1,
+            CreatedAtUtc = utcNow,
+            UpdatedAtUtc = utcNow,
+        };
+
+        db.CatalogRelationships.Add(entity);
+        db.AuditEvents.Add(new AuditEvent
+        {
+            Id = Guid.NewGuid(),
+            ActorId = user.UserId,
+            Action = "CREATE_RELATIONSHIP",
+            TargetType = "CatalogRelationship",
+            TargetId = entity.Id,
+            WorkspaceId = entity.WorkspaceId,
+            Outcome = "Allowed",
+            DetailsRedacted = $"Created {entity.RelationshipKey}: {source.ObjectKey} --[{relType.Key}]--> {target.ObjectKey}.",
+            OccurredAtUtc = utcNow,
+        });
+
+        await db.SaveChangesAsync(ct);
+
+        var loaded = await db.CatalogRelationships
+            .AsNoTracking()
+            .Include(r => r.SourceObject)
+            .Include(r => r.TargetObject)
+            .Include(r => r.RelationshipType)
+            .Include(r => r.Workspace)
+            .FirstAsync(r => r.Id == entity.Id, ct);
+
+        return ServiceResult<RelationshipDto>.Created(CatalogProjectionMapper.ToRelationshipDto(loaded, revealSensitive: false));
+    }
+
+    public async Task<ServiceResult<ReuseGrantDto>> CreateReuseGrantAsync(
+        UserContext user,
+        Guid objectId,
+        CreateReuseGrantRequest request,
+        CancellationToken ct)
+    {
+        var obj = await db.CatalogObjects
+            .AsNoTracking()
+            .FirstOrDefaultAsync(o => o.Id == objectId && o.Lifecycle == RecordLifecycle.Active, ct);
+
+        if (obj is null)
+        {
+            return ServiceResult<ReuseGrantDto>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
+        }
+
+        if (!policy.CanManageReuseGrants(user, obj))
+        {
+            await RecordAuditAsync(user.UserId, "GRANT_REUSE", "ObjectReuseGrant", objectId, obj.WorkspaceId, "Denied", "Admin role in object home workspace required.", ct);
+            return ServiceResult<ReuseGrantDto>.Fail(403, "REUSE_GRANT_DENIED", "Admin role in the object's home workspace is required to grant cross-workspace reuse.");
+        }
+
+        if (request.TargetWorkspaceId == obj.WorkspaceId)
+        {
+            return ServiceResult<ReuseGrantDto>.Fail(422, "SAME_WORKSPACE_GRANT", "Object already belongs to the target workspace.");
+        }
+
+        var targetWs = await db.Workspaces.AsNoTracking().FirstOrDefaultAsync(w => w.Id == request.TargetWorkspaceId, ct);
+        if (targetWs is null)
+        {
+            return ServiceResult<ReuseGrantDto>.Fail(422, "INVALID_WORKSPACE", "Target workspace does not exist.");
+        }
+
+        var existing = await db.ObjectReuseGrants
+            .FirstOrDefaultAsync(g => g.ObjectId == objectId && g.TargetWorkspaceId == request.TargetWorkspaceId, ct);
+
+        var now = DateTime.UtcNow;
+        if (existing is not null)
+        {
+            existing.IsActive = true;
+            existing.Reason = string.IsNullOrWhiteSpace(request.Reason) ? existing.Reason : request.Reason.Trim();
+            existing.ExpiresAtUtc = request.ExpiresAtUtc;
+            existing.GrantedBy = user.UserId;
+        }
+        else
+        {
+            existing = new ObjectReuseGrant
+            {
+                Id = Guid.NewGuid(),
+                ObjectId = objectId,
+                TargetWorkspaceId = request.TargetWorkspaceId,
+                GrantedBy = user.UserId,
+                Reason = string.IsNullOrWhiteSpace(request.Reason) ? "Explicit cross-workspace reuse grant." : request.Reason.Trim(),
+                IsActive = true,
+                CreatedAtUtc = now,
+                ExpiresAtUtc = request.ExpiresAtUtc,
+            };
+            db.ObjectReuseGrants.Add(existing);
+        }
+
+        db.AuditEvents.Add(new AuditEvent
+        {
+            Id = Guid.NewGuid(),
+            ActorId = user.UserId,
+            Action = "GRANT_REUSE",
+            TargetType = "ObjectReuseGrant",
+            TargetId = existing.Id,
+            WorkspaceId = obj.WorkspaceId,
+            Outcome = "Allowed",
+            DetailsRedacted = $"Granted reuse of {obj.ObjectKey} to workspace {targetWs.Key}.",
+            OccurredAtUtc = now,
+        });
+
+        await db.SaveChangesAsync(ct);
+
+        return ServiceResult<ReuseGrantDto>.Created(new ReuseGrantDto(
+            existing.Id,
+            existing.ObjectId,
+            obj.ObjectKey,
+            existing.TargetWorkspaceId,
+            targetWs.Key,
+            targetWs.Name,
+            existing.GrantedBy,
+            existing.Reason,
+            existing.IsActive,
+            existing.CreatedAtUtc,
+            existing.ExpiresAtUtc));
+    }
+
+    private async Task RecordAuditAsync(
+        string actorId,
+        string action,
+        string targetType,
+        Guid? targetId,
+        Guid? workspaceId,
+        string outcome,
+        string detailsRedacted,
+        CancellationToken ct)
+    {
+        db.AuditEvents.Add(new AuditEvent
+        {
+            Id = Guid.NewGuid(),
+            ActorId = actorId,
+            Action = action,
+            TargetType = targetType,
+            TargetId = targetId,
+            WorkspaceId = workspaceId,
+            Outcome = outcome,
+            DetailsRedacted = detailsRedacted,
+            OccurredAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static bool IsValidJsonObject(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+}

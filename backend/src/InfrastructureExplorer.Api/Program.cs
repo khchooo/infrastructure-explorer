@@ -1,0 +1,201 @@
+using System.Text.Json.Serialization;
+using InfrastructureExplorer.Api;
+using InfrastructureExplorer.Domain;
+using InfrastructureExplorer.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var authOptions = new AuthOptions();
+builder.Configuration.GetSection("Auth").Bind(authOptions);
+
+// Enforce refusal to start with synthetic Dev Auth outside Development (OQ-04).
+DevAuthStartupGuard.ValidateOrThrow(builder.Environment, authOptions);
+
+builder.Services.AddSingleton(authOptions);
+builder.Services.AddScoped<RequestUserAccessor>();
+builder.Services.AddScoped<AuthorizationPolicyService>();
+builder.Services.AddScoped<CatalogService>();
+
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
+
+builder.Services.AddDbContext<ExplorerDbContext>(options =>
+    options.UseNpgsql(connectionString, npgsql =>
+        npgsql.MigrationsAssembly(typeof(ExplorerDbContext).Assembly.FullName)));
+
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+});
+
+builder.Services.AddCors(options =>
+{
+    options.AddDefaultPolicy(policy =>
+    {
+        policy.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173")
+            .AllowAnyHeader()
+            .AllowAnyMethod();
+    });
+});
+
+var app = builder.Build();
+
+// Support explicit CLI commands: --migrate and/or --seed for repeatable setup.
+if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
+    || args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
+    if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase))
+    {
+        await db.Database.MigrateAsync();
+        Console.WriteLine("Migrations applied successfully.");
+    }
+
+    if (args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
+    {
+        await SyntheticSeedData.SeedAsync(db);
+        Console.WriteLine("Synthetic M2 seed data applied idempotently.");
+    }
+
+    return;
+}
+
+app.UseCors();
+app.UseMiddleware<SyntheticDevAuthMiddleware>();
+
+app.MapGet("/health", async (ExplorerDbContext db, CancellationToken ct) =>
+{
+    var canConnect = await db.Database.CanConnectAsync(ct);
+    return canConnect
+        ? Results.Ok(new { status = "ok", mode = "ArchitectureMode", database = "connected" })
+        : Results.Problem("Database unavailable", statusCode: 503);
+});
+
+var v1 = app.MapGroup("/api/v1");
+
+if (app.Environment.IsDevelopment() && authOptions.EnableSyntheticDevAuth)
+{
+    v1.MapGet("/dev/identities", () => Results.Ok(SyntheticIdentities.ListSummaries()));
+}
+
+v1.MapGet("/me", (RequestUserAccessor accessor) =>
+{
+    var u = accessor.CurrentUser!;
+    return Results.Ok(new DevIdentitySummaryDto(u.UserId, u.DisplayName, u.Title, u.CanRevealSensitive, u.WorkspaceGrants));
+});
+
+v1.MapGet("/workspaces", async (RequestUserAccessor accessor, CatalogService svc, CancellationToken ct) =>
+    Results.Ok(await svc.GetWorkspacesAsync(accessor.CurrentUser!, ct)));
+
+v1.MapGet("/object-types", async (CatalogService svc, CancellationToken ct) =>
+    Results.Ok(await svc.GetObjectTypesAsync(ct)));
+
+v1.MapGet("/relationship-types", async (CatalogService svc, CancellationToken ct) =>
+    Results.Ok(await svc.GetRelationshipTypesAsync(ct)));
+
+v1.MapGet("/objects", async (
+    string? search,
+    Guid? workspaceId,
+    string? type,
+    bool? revealSensitive,
+    RequestUserAccessor accessor,
+    CatalogService svc,
+    CancellationToken ct) =>
+{
+    var res = await svc.ListObjectsAsync(accessor.CurrentUser!, search, workspaceId, type, revealSensitive ?? false, ct);
+    return ToHttpResult(res);
+});
+
+v1.MapGet("/objects/{id:guid}", async (
+    Guid id,
+    bool? revealSensitive,
+    RequestUserAccessor accessor,
+    CatalogService svc,
+    CancellationToken ct) =>
+{
+    var res = await svc.GetObjectDetailAsync(accessor.CurrentUser!, id, revealSensitive ?? false, ct);
+    return ToHttpResult(res);
+});
+
+v1.MapPost("/objects", async (
+    CreateObjectRequest request,
+    RequestUserAccessor accessor,
+    CatalogService svc,
+    CancellationToken ct) =>
+{
+    var res = await svc.CreateObjectAsync(accessor.CurrentUser!, request, ct);
+    return ToHttpResult(res, res.IsSuccess ? $"/api/v1/objects/{res.Value!.Object.Id}" : null);
+});
+
+v1.MapPatch("/objects/{id:guid}", async (
+    Guid id,
+    UpdateObjectRequest request,
+    RequestUserAccessor accessor,
+    CatalogService svc,
+    CancellationToken ct) =>
+{
+    var res = await svc.UpdateObjectAsync(accessor.CurrentUser!, id, request, ct);
+    return ToHttpResult(res);
+});
+
+v1.MapPost("/objects/{id:guid}/move", async (
+    Guid id,
+    MoveObjectRequest request,
+    RequestUserAccessor accessor,
+    CatalogService svc,
+    CancellationToken ct) =>
+{
+    var res = await svc.MoveObjectAsync(accessor.CurrentUser!, id, request, ct);
+    return ToHttpResult(res);
+});
+
+v1.MapPost("/objects/{id:guid}/reuse-grants", async (
+    Guid id,
+    CreateReuseGrantRequest request,
+    RequestUserAccessor accessor,
+    CatalogService svc,
+    CancellationToken ct) =>
+{
+    var res = await svc.CreateReuseGrantAsync(accessor.CurrentUser!, id, request, ct);
+    return ToHttpResult(res);
+});
+
+v1.MapGet("/relationships", async (
+    Guid? workspaceId,
+    Guid? objectId,
+    bool? revealSensitive,
+    RequestUserAccessor accessor,
+    CatalogService svc,
+    CancellationToken ct) =>
+{
+    var res = await svc.ListRelationshipsAsync(accessor.CurrentUser!, workspaceId, objectId, revealSensitive ?? false, ct);
+    return ToHttpResult(res);
+});
+
+v1.MapPost("/relationships", async (
+    CreateRelationshipRequest request,
+    RequestUserAccessor accessor,
+    CatalogService svc,
+    CancellationToken ct) =>
+{
+    var res = await svc.CreateRelationshipAsync(accessor.CurrentUser!, request, ct);
+    return ToHttpResult(res, res.IsSuccess ? $"/api/v1/relationships/{res.Value!.Id}" : null);
+});
+
+app.Run();
+
+static IResult ToHttpResult<T>(ServiceResult<T> result, string? createdLocation = null)
+{
+    if (!result.IsSuccess)
+    {
+        return Results.Json(result.Error, statusCode: result.StatusCode);
+    }
+
+    return result.StatusCode == 201 && createdLocation is not null
+        ? Results.Created(createdLocation, result.Value)
+        : Results.Json(result.Value, statusCode: result.StatusCode);
+}
+
+public partial class Program;
