@@ -1,33 +1,78 @@
-# Infrastructure Explorer — Codex repository instructions
+# Infrastructure Explorer — Repository Instructions
 
-## Mission and authoritative inputs
+## Product Purpose
 
-Build an internal architecture knowledge and presentation platform, not a monitoring system. Read `docs/TECHNICAL_REQUIREMENTS.md` before work. `reference/Infrastructure_Explorer_Concept_v4.html` is a visual reference only, not production source of truth. Explicit approved decisions in `docs/DECISIONS.md` supersede proposed defaults. Never convert open questions into established requirements. If files are supplied at repository root initially, place them into the documented locations or update paths explicitly.
+Build **Infrastructure Explorer**, an internal bank infrastructure catalog, architecture knowledge platform, and interactive architecture map for IT Operations, architects, application owners, security reviewers, and management. It is an architecture knowledge and presentation platform, **not** a monitoring, discovery, or remediation system.
 
-## Non-negotiable product invariants
+Core capabilities are defined in `docs/PROJECT_BRIEF.md` and `docs/TECHNICAL_REQUIREMENTS.md`, including reusable catalog objects with stable IDs, a visual Architecture Builder with typed directional relationships, an Enterprise Map and Dependency Explorer with relationship provenance, an object detail view (internal services, dependencies, and provided/consumed APIs), draft/published diagram versions, EN/HY/RU localization, an Enterprise AI Agent synthetic reference product, and optional read-only Jira Assets, technical debt links, and Live Status integrations.
 
-- Use synthetic data only in development and AI workflows. Never include actual bank names, sensitive topology, real internal addresses, credentials or production records. Use Bambuchabank or generic fictional examples.
-- Default Architecture Mode; neon particles represent logical flows. No default Healthy status. Live status optional and deferred. No network scans, remediation, SSH, production requests or secret retrieval.
-- One canonical object identity; diagram placements reference it. Reuse is not clone; clone is not layout copy. Removing a placement/edge does not delete canonical facts. Separate containment, relationships and presentation grouping.
-- Selected-object Detailed View contains only its authorized direct children. External references belong in dependency/context views. Preserve drill-back state.
-- Prevent hierarchy cycles, dangling references, unauthorized cross-scope reuse and stale writes through trusted backend validation and DB transactions. Published releases immutable; current authorization applies to all revisions.
-- Server-side authorization, including search, render, history, export, docs and simulation. Sensitive toggle OFF by default; restricted values must not be sent in hidden payloads. Reveal requires explicit permission. Never store actual infrastructure secrets. Do not treat UI hiding as security.
-- Simulation uses explicit dependency rules and assumptions, isolated from real systems and canonical state. No propagation inferred merely from arrow direction or containment. Unknown is not healthy.
+## Authoritative Inputs and Precedence
 
-## Working process
+Read these documents before changing code or plans:
+1. `docs/DECISIONS.md` — **Approved** decisions supersede proposed defaults. Never convert open questions into established requirements.
+2. `docs/PROJECT_BRIEF.md` and `docs/MILESTONES.md` — Product scope, workspace setup, data-source boundaries, open decisions, and Antigravity milestone plan (`M0`–`M8`).
+3. `docs/TECHNICAL_REQUIREMENTS.md` and `docs/GOVERNANCE_ROADMAP.md` — Detailed functional/non-functional baseline (`FR`/`BR`/`AC` IDs) and proposed governance extensions.
+4. `docs/IMPLEMENTATION_STATUS.md` — Current milestone state, verified evidence, and blockers.
+5. `reference/Infrastructure_Explorer_Concept_v4.html` — Standalone visual/functional reference only; preserve unchanged and never treat as production code or verified topology.
 
-1. Read requirements, decisions, status, relevant code and tests. Identify specific FR/BR/AC IDs for this change.
-2. Start with M0; implement one reviewed vertical slice at a time. Do not implement all milestones in one prompt. Blocking questions (workspace/tenant model, canonical hierarchy, access policy, stack) must be resolved before irreversible persistence or production security decisions. Reversible synthetic viewer work can proceed with documented proposed defaults.
-3. Prefer a simple modular monolith. Proposed stack only: React/TypeScript, graph library, .NET API, PostgreSQL, approved SSO and protected file storage. Verify approved versions/licenses before installing. Do not add services, external CDNs, analytics, AI calls or integrations without requirement and approval.
-4. Implement domain invariants, backend authorization, schema migration, API/UI, error handling and tests together. Keep object facts out of view layout. Use typed DTOs, schema validation, version tokens and idempotency as specified. Do not use mock security in production paths. Protect file uploads and safe renderers.
-5. Preserve existing behavior unless explicitly changing it. No broad unrelated refactor or destructive migration without review. Keep sample reference HTML unchanged. No production deployment or live system access. Never overwrite user work or delete data automatically.
-6. Test actual changes. Run formatter/linter/typecheck/build, targeted unit/integration/API/e2e tests and migrations as relevant. Add negative permission and concurrency tests for touched invariants. Report commands and actual results; never claim unexecuted tests passed. If tool/env unavailable, explicitly mark blocked/not run.
-7. Update `docs/IMPLEMENTATION_STATUS.md` with requirement IDs, implementation location, test IDs/results, deviations, open decisions and next slice. Record architecture decisions in `docs/DECISIONS.md` with status Proposed/Approved and rationale. Keep README/runbook current. A placeholder or simulated UI is not a completed production capability.
-8. Finish with a concise change summary, changed files, test evidence, risks, blockers and recommendation for next milestone. Stop at the agreed milestone gate for human review.
+Keep `CODEX_FIRST_TASK.md` and `Infrastructure_Explorer_Codex_Package.zip` untouched unless explicitly asked to remove them.
 
-## Definition of done
+## Non-Negotiable Product Invariants
 
-A slice meets its documented acceptance criteria, preserves all applicable security/data invariants, includes automated tests and migrations, can be reproduced from local setup instructions, and clearly records unverified assumptions. The whole application is not production-ready until all required UAT/security/operations gates are approved. Optional monitoring and integrations are not MVP blockers.
+- **Synthetic data only:** Never include real bank names, sensitive topology, real internal IP addresses/hostnames, credentials, or production exports in GitHub, fixtures, prompts, or the remote workspace. Use Bambuchabank, the synthetic Enterprise AI Agent product, or generic fictional examples.
+- **Architecture Mode by default:** Animated flows represent logical relationships, not measured traffic. No default `Healthy` status. No network scans, SSH, device control, remediation, secret retrieval, or production requests.
+- **Separate data sources:** Keep (1) Explorer architecture catalog and relationships, (2) external inventory and technical debt links (e.g., Jira Assets / Jira), and (3) monitoring Live Status strictly separated.
+  - Cross-diagram views (`Enterprise Map`, `Dependency Explorer`) read **published** architecture data and preserve the source diagram provenance of each relationship.
+  - Optional Live Status runs through a central read-only adapter consuming configured monitoring API results with explicit timestamps: report `Unknown` when stale or unavailable and `Unmonitored` when no check is mapped.
+- **Canonical identity vs. placements:** One canonical object identity; diagram placements reference it. Reuse is not clone; clone is not layout copy. Removing a placement or edge does not delete canonical facts. Keep containment, typed relationships, and presentation grouping distinct.
+- **Scoped object detail:** Selected-object Detailed View displays only its authorized direct children/internal services; external dependencies and provided/consumed APIs remain distinct. Preserve drill-back state.
+- **Transactional integrity and immutability:** Prevent hierarchy cycles, dangling references, unauthorized cross-scope reuse, and stale writes via backend validation, optimistic concurrency tokens, idempotency keys, and database transactions. Published releases are immutable; current authorization applies to all revisions.
+- **Server-side authorization and sensitivity:** Enforce authorization server-side across render, search, history, export, docs, and simulation. Sensitive-data toggle is OFF by default; restricted values must never be sent in hidden payloads. Reveal requires explicit permission. Never store real infrastructure secrets. UI hiding is not security.
+- **Isolated simulation:** Dependency/failure simulation uses explicit rules and assumptions, isolated from real systems and canonical state. Never infer propagation solely from arrow direction or containment. `Unknown` is not healthy.
+- **Planned vs. current state:** Planned/TO-BE proposals must never silently overwrite current published architecture facts.
 
-## Governance extension and first cloud task
-Read `docs/GOVERNANCE_ROADMAP.md` and `CODEX_FIRST_TASK.md`. Use baseline §16 milestone IDs until an approved decision revises them. Jira-centric technical debt is proposed, not approved. Do not implement a parallel authoritative debt lifecycle if that approach is selected. No real Jira integration, credentials or production access during M0. Planned architecture is not deployed architecture; do not overwrite current published facts from a target proposal.
+## Roles and Skill Routing
+
+### Antigravity Native Custom Agent Verification
+
+Verified against official Antigravity documentation (`antigravity.google/docs/subagents`, `antigravity.google/docs/remote-agents`, `antigravity.google/docs/learn/how-agents-work`, `antigravity.google/docs/customization-discovery`) and this remote session:
+- Antigravity's repository custom-agent format is `.agents/agents/<name>.md` (or `.agents/agents/<name>/agent.md`), supported on **Antigravity App, Antigravity CLI, IDE extensions, and paired Remote Control hosts**.
+- **Cloud Remote Agents** automatically load `AGENTS.md` / `GEMINI.md` rules and `.agents/skills/<name>/SKILL.md` skills, and do **not** auto-load repository `.agents/agents/*.md` custom agent definitions.
+- Therefore, in Remote Agent sessions the main agent operates as the **Orchestrator** and applies the specialist roles directly via `.agents/skills/<skill-name>/SKILL.md` (and may optionally invoke transient runtime subagents for parallel read/review tasks without relying on `.agents/agents/*.md`).
+
+### Named Roles and Routing Table
+
+Load the matching skill under `.agents/skills/<skill-name>/SKILL.md` before performing work in that domain:
+
+| Role | Skill | Primary Ownership |
+| --- | --- | --- |
+| **Orchestrator / Project Lead** | `project-lead` | Milestone scoping, cross-skill routing, dependency tracking, acceptance gates, PR handoff |
+| **Business Analyst** | `business-analysis` | User stories, workflows, edge cases, testable acceptance criteria (`FR`/`AC` traceability) |
+| **Solution Architect** | `solution-architecture` | System boundaries, technology options, data-source separation, ADR/decision logging |
+| **Graph Data Modeler** | `graph-data-model` | Stable object IDs, typed relationships, draft/published versions, traversal, provenance |
+| **Backend API Engineer** | `backend-api` | API contracts, storage schema, validation, transactions, migrations, server-side projection |
+| **Frontend Graph UX Engineer** | `frontend-graph-ux` | Architecture Builder, Enterprise Map, Dependency Explorer, object details, keyboard UX, responsive layouts |
+| **Integrations Engineer** | `integrations` | Read-only Jira Assets inventory mapping, API metadata, technical debt links, fixture adapters |
+| **Live Status Engineer** | `live-status` | Central read-only monitoring adapter, check mapping, status normalization, timestamps, `Unknown`/`Unmonitored` |
+| **Security Reviewer** | `security-review` | Authorization, trust boundaries, secrets handling, sensitivity redaction, auditability, data exposure |
+| **QA Reviewer** | `qa-review` | User journeys, graph/concurrency regressions, negative auth tests, acceptance verification |
+| **DevOps / Release Engineer** | `devops-release` | Repeatable local/remote environments, CI checks, migrations/backup checks, release readiness |
+| **Documentation & Localization Specialist** | `documentation-localization` | User/developer docs, translation keys, EN/HY/RU terminology consistency |
+
+## Milestone Workflow
+
+1. **Inspect first:** Check branch, git status, `docs/MILESTONES.md`, `docs/DECISIONS.md`, `docs/IMPLEMENTATION_STATUS.md`, and relevant `FR`/`BR`/`AC` IDs.
+2. **One milestone per branch/PR:** Work on a dedicated feature branch (never push directly to `main`). Do not combine multiple milestones or jump ahead into unapproved work.
+3. **Keep framework choices open until approved:** Do not lock in backend/frontend frameworks, database vendors, SSO providers, or hosting without an explicit approved decision in `docs/DECISIONS.md`.
+4. **Build vertical slices cleanly:** When implementation begins (post-M0), deliver domain invariants, backend authorization, schema migrations, API/UI, error handling, and automated tests together. Prefer a simple modular monolith without unapproved external services, CDNs, analytics, or AI calls.
+5. **Document every milestone:** Update `docs/IMPLEMENTATION_STATUS.md` with actual commands/results and `docs/DECISIONS.md` with Proposed/Approved status and rationale. Keep `README.md` current.
+6. **Stop at the milestone gate:** Open a draft/review PR against `main` summarizing scope, changed files, checks run, decisions, and blockers. **Stop after the assigned milestone** so the human reviewer can review and approve on mobile or desktop before starting the next milestone in a fresh conversation.
+
+## Safety Boundaries and Validation Rules
+
+- **Data safety:** Synthetic fixtures only; zero real bank names, internal IPs, secrets, tokens, or production records in git, logs, or PRs.
+- **No unauthorized external access:** Never contact bank systems, run network scans, execute production deployments, or bypass network/sandbox/permission controls.
+- **Preserve existing work:** Never overwrite user work, modify `reference/Infrastructure_Explorer_Concept_v4.html`, or delete data automatically without explicit approval.
+- **Honest verification:** Run relevant linters, typechecks, builds, validators, unit/integration/API/e2e/security tests for touched areas. Report exact commands and observed outcomes. Never mark unexecuted or blocked checks as passed.
+- **No placeholder completion:** Stubs or simulated UI controls are not completed production capabilities; label assumptions and deferred items explicitly.
+- **Mobile-friendly review output:** End every milestone with a concise summary listing branch, PR link, key deliverables, checks run, blockers, and a concrete recommendation for the next milestone.
