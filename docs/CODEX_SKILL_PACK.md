@@ -43,16 +43,47 @@ If a local branch already exists, switch to it after checking its state; do not 
 
 1. Use an approved, isolated development machine or sandbox with no production access, browser sessions, bank credentials or real topology.
 2. Verify official publisher, license, current release and exact commit; stage upstream bundles outside discovered skill directories. Inspect SKILL.md, scripts, installer dependencies, hooks, MCP configurations, personas, network destinations and permission requests. No blind execution of README commands or downloaded installers.
-3. Install SkillSpector via the reviewed NVIDIA package version. Official usage:
+3. Review and install SkillSpector. **Verified release candidate, not an internal security approval:** NVIDIA SkillSpector 2.14.0, released 2026-12-15, tag `v2.14.0`, source commit `507556b02a3025923859f9e6bc3b539d46ef8c4e`. The official GitHub release and PyPI both list SHA-256 `c3e5b68d1094562676cfaf2b12c15935cac06f7b9e9916498cec6b61419109af` for `skillspector-2.14.0-py3-none-any.whl`. Python 3.13 satisfies the release's declared Python compatibility. [Release](https://github.com/NVIDIA/SkillSpector/releases/tag/v2.14.0) · [Package](https://pypi.org/project/skillspector/2.14.0/) · [Dependency manifest](https://github.com/NVIDIA/SkillSpector/blob/507556b02a3025923859f9e6bc3b539d46ef8c4e/pyproject.toml). Matching publisher hashes identify the wheel, but do not prove safety or review its transitive dependencies.
+
+**Preferred on this Windows workstation:** existing Python 3.13 with an isolated virtual environment; uv is not required. Use the verified Python 3.13 executable instead of `py -3.13` if the Windows Python launcher is unavailable. Stage public packages only in an approved development environment; do not run these commands on production machines.
+
 ```powershell
-uv --version
-# Pin the version approved by the reviewer rather than a floating latest release.
-# Example syntax: uv tool install --python 3.13 "skillspector==<approved-version>"
-skillspector --version
-skillspector scan .agents/skills/ponytail --no-llm
-skillspector scan .agents/skills/unslop --no-llm
+$stage = Join-Path $env:TEMP ("explorer-skillspector-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $stage | Out-Null
+py -3.13 -m venv (Join-Path $stage "venv")
+$python = Join-Path $stage "venv\Scripts\python.exe"
+$wheelhouse = Join-Path $stage "wheels"
+New-Item -ItemType Directory -Path $wheelhouse | Out-Null
+& $python -m pip --isolated download --index-url https://pypi.org/simple --only-binary=:all: --no-deps --dest $wheelhouse "skillspector==2.14.0"
+if ($LASTEXITCODE -ne 0) { throw "Scanner wheel download failed" }
+$wheel = Join-Path $wheelhouse "skillspector-2.14.0-py3-none-any.whl"
+$actual = (Get-FileHash $wheel -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actual -ne "c3e5b68d1094562676cfaf2b12c15935cac06f7b9e9916498cec6b61419109af") { throw "Unexpected scanner wheel hash" }
+# Resolve and download wheels for transitive dependencies; no activation.
+& $python -m pip --isolated download --index-url https://pypi.org/simple --only-binary=:all: --dest $wheelhouse $wheel
+if ($LASTEXITCODE -ne 0) { throw "Dependency resolution failed; do not fall back to unreviewed source builds" }
+Get-ChildItem $wheelhouse -Filter *.whl | Get-FileHash -Algorithm SHA256
+& $python -m pip --isolated install --dry-run --no-index --find-links $wheelhouse --report (Join-Path $stage "plan.json") $wheel
+if ($LASTEXITCODE -ne 0) { throw "Offline dependency plan failed" }
 ```
-`uv` must already be installed from an approved source. Static scanning avoids semantic LLM submission but may perform vulnerability database lookups; verify network policy and scan only synthetic/public material. Scanner results are advisory, not a security approval. Record version, reviewed hashes, findings, reviewer, and approval. [NVIDIA guidance](https://docs.nvidia.com/skills/scanning-agent-skills/).
+
+Record and review the actual wheel hashes, resolved versions and package provenance against trusted release metadata and permitted licenses before installing. After the owner/reviewer approves the staged bundle, install from those same wheels with networking disabled or restricted; verify the hashes have not changed. Stop on dependency or provenance failures, unacceptable vulnerabilities, or policy conflicts.
+
+```powershell
+& $python -m pip --isolated install --no-index --find-links $wheelhouse $wheel
+if ($LASTEXITCODE -ne 0) { throw "Installation failed" }
+& $python -m pip check
+if ($LASTEXITCODE -ne 0) { throw "Dependency integrity check failed" }
+$scanner = Join-Path $stage "venv\Scripts\skillspector.exe"
+& $scanner --version
+# Run from the reviewed skills branch with synthetic-only data and approved egress.
+& $scanner scan .agents/skills/ponytail --no-llm --format json --output (Join-Path $stage "ponytail.json")
+& $scanner scan .agents/skills/unslop --no-llm --format json --output (Join-Path $stage "unslop.json")
+```
+
+For a separately approved uv installation on Windows, Astral documents the WinGet package `winget install --id=astral-sh.uv -e`. Inspect the selected version/publisher first; the isolated Python route needs no uv. [Astral installation guide](https://docs.astral.sh/uv/getting-started/installation/).
+
+Static scanning avoids semantic LLM submission but can query OSV for dependency information; verify network policy and use synthetic/public material only. Scanner results are advisory, not an internal security approval. Inspect exit codes, coverage, findings, and reports; do not treat incomplete scans as a pass. Record version, reviewed hashes, findings, reviewer and approval. [NVIDIA guidance](https://docs.nvidia.com/skills/scanning-agent-skills/).
 
 4. For full upstream Unslop, stage and scan the full bundle first. Only after review, replace the adaptation with the approved full skill directory under `.agents/skills/unslop/` on a new PR, retaining license/attribution. The upstream Codex installer accepts the repository skill path, but project placement must be verified. Do not install extra Playwright/browser/ffmpeg dependencies until their approved milestone requires them.
 
