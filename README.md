@@ -16,13 +16,7 @@ Using Docker Compose:
 ```bash
 docker compose up -d postgres
 ```
-Or using local Ubuntu/Linux PostgreSQL 16:
-```bash
-sudo service postgresql start
-sudo -u postgres psql -c "ALTER USER postgres WITH PASSWORD 'postgres';"
-sudo -u postgres psql -c "CREATE DATABASE infra_explorer;"
-sudo -u postgres psql -c "CREATE DATABASE infra_explorer_test;"
-```
+For a local PostgreSQL installation, use a dedicated synthetic development instance on port 5432. Set `ConnectionStrings__DefaultConnection` for the API if its local connection differs from the Compose example. The integration fixture resets the dedicated `infra_explorer_test` database.
 
 ### 2. Apply Migrations & Seed Synthetic Data (Idempotent)
 ```bash
@@ -42,6 +36,12 @@ npm ci
 npm run dev
 ```
 Open `http://127.0.0.1:5173` (or `http://localhost:5173`). Use the **Synthetic Dev Identity** switcher in the header (`editor-core`, `editor-payments`, `viewer-core`, `admin-sec`) to test workspace scoping, reuse grants, and default-OFF sensitive projection.
+
+### Catalog write behavior
+
+- `POST /api/v1/object-types` accepts a type definition from an identity with Admin access across all workspaces. Declared attributes support strings, numbers, booleans, and enums. On creation and update, the API checks required fields and rejects invalid values.
+- `POST /api/v1/objects/{id}/clone` takes a new key and title, a destination workspace, and an optional parent. It preserves type and classification, copies only attributes explicitly marked cloneable in the type schema, and allocates a new canonical UUID. Editor access to the destination and permission to use the source there are required.
+- Moves, updates, and `POST /api/v1/objects/{id}/retire` require the current row version. On HTTP 409, reload the object before retrying. A retired object retains its identity and stays outside the active catalog.
 
 ### 5. Rerun Verification Checks
 ```bash

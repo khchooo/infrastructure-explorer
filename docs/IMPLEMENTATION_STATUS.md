@@ -1,12 +1,12 @@
 # Implementation status
 
-Status: `M0` (`802e01e`) and `M1` (`730ba4e`) merged on `main`. M2 is under verification on `feature/m2-object-catalog` in draft PR #3. The original reference and starter archive are preserved.
+Status: `M0` (`802e01e`) and `M1` (`730ba4e`) merged on `main`. M2 passed its verification run on `feature/m2-object-catalog` and is awaiting review in draft PR #3. The original reference and starter archive are preserved.
 
 | Milestone | Status | Scope / Evidence | Blockers |
 |---|---|---|---|
 | `M0` | **Completed** (`main` @ `802e01e`, PR #1) | Root `AGENTS.md`, 12 skills under `.agents/skills/`, `docs/PROJECT_BRIEF.md`, `docs/MILESTONES.md`, extracted baseline docs & V4 reference | None |
 | `M1` | **Completed** (`main` @ `730ba4e`, PR #2) | `docs/ARCHITECTURE_BASELINE.md`, `E2E-M1-01` scenario, core graph/versioning model, architecture decisions | None |
-| `M2` | **Verifying** (`feature/m2-object-catalog`) | Catalog, typed relationships, clone and retirement, server-side workspace and sensitivity policy, synthetic seed, and catalog UI. Verification evidence is recorded below. | Current PostgreSQL integration and browser checks, then human review |
+| `M2` | **Verified, awaiting review** (`feature/m2-object-catalog`) | 13 PostgreSQL integration and security tests, repeatable migration and seed, frontend build and test, npm audit, and two-width browser smoke check. Verification evidence is recorded below. | Human review in draft PR #3 |
 | `M3` | Not started (Next) | Architecture Builder canvas with draft and publish workflow (`Release` + `ReleaseItem` immutable manifests) | Approve `OQ-03c` (React Flow + ELK.js) and `OQ-02`/`OQ-09` (publication/review policy) before M3 |
 | `M4` | Not started | Enterprise Map, Dependency Explorer, and published relationship provenance | Complete `M3` |
 | `M5` | Not started | Scoped Object Details, API catalog, `EN`/`HY`/`RU` UI, Enterprise AI Agent reference product | Complete `M4`; confirm `OQ-11` |
@@ -45,3 +45,5 @@ Status: `M0` (`802e01e`) and `M1` (`730ba4e`) merged on `main`. M2 is under veri
 - The Windows backend baseline could not run with the installed .NET 8 SDK (`MSB4068` on the solution) and the Docker engine was stopped. The GitHub Actions workflow is configured for .NET 10 and PostgreSQL 16.16 to run the current backend tests and repeat migration and seed commands.
 - Applied ASH blue to the catalog skip link and focus styling. The frontend test checks the skip-link target, named search, and sensitive-toggle state. Headless Chrome rendered the built catalog with synthetic API responses at 1280 and 390 pixels, with no horizontal overflow or console errors. Keyboard navigation reached the skip link first, and the accessibility tree exposed the named search and main landmark. Screen-reader testing remains pending.
 - The first GitHub Actions run compiled against .NET 10 and started PostgreSQL 16.16. Five write tests returned HTTP 400 because enum deserialization rejected the numeric representations used by existing clients. Restored compatibility with defined numeric enum values and added validation for undefined classification values.
+- The next run exposed an HTTP 500 on one of two concurrent opposite moves. The database committed only one move. The API now maps PostgreSQL contention errors wrapped by EF Core to HTTP 409.
+- [GitHub Actions run 52336891510](https://github.com/khchooo/infrastructure-explorer/actions/runs/52336891510) passed at `83348f4` using .NET SDK 10.0.405, PostgreSQL 16.16, and Node.js 26.15.0. `dotnet test backend/InfrastructureExplorer.slnx --configuration Release -warnaserror` passed all 13 tests. The integration fixture rebuilt its test database from migrations. Both migration and seed CLI runs succeeded. The clean frontend install, TypeScript/Vite build, Vitest test, and npm audit passed, with zero npm vulnerabilities reported.
