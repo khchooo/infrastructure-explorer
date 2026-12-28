@@ -388,6 +388,11 @@ public sealed class CatalogService(
         CreateObjectRequest request,
         CancellationToken ct)
     {
+        if (!Enum.IsDefined(request.Classification))
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_CLASSIFICATION", "Classification is invalid.");
+        }
+
         if (string.IsNullOrWhiteSpace(request.ObjectKey) || string.IsNullOrWhiteSpace(request.Title)
             || request.ObjectKey.Trim().Length > 64 || request.Title.Trim().Length > 200)
         {
@@ -509,6 +514,11 @@ public sealed class CatalogService(
         UpdateObjectRequest request,
         CancellationToken ct)
     {
+        if (!Enum.IsDefined(request.Classification))
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_CLASSIFICATION", "Classification is invalid.");
+        }
+
         var obj = await db.CatalogObjects.Include(o => o.ObjectType).FirstOrDefaultAsync(o => o.Id == id, ct);
         if (obj is null)
         {
@@ -806,6 +816,11 @@ public sealed class CatalogService(
         CreateRelationshipRequest request,
         CancellationToken ct)
     {
+        if (!Enum.IsDefined(request.Classification))
+        {
+            return ServiceResult<RelationshipDto>.Fail(422, "INVALID_CLASSIFICATION", "Classification is invalid.");
+        }
+
         if (string.IsNullOrWhiteSpace(request.RelationshipKey))
         {
             return ServiceResult<RelationshipDto>.Fail(422, "VALIDATION_ERROR", "RelationshipKey is required.");

@@ -86,6 +86,9 @@ public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : ICla
         var request = new CreateObjectRequest("QUEUE-SYNTHETIC", "Synthetic queue", "", type.Key,
             SyntheticSeedData.WsCoreId, null, "QA", "Synthetic", DataClassification.Internal, null, null,
             """{"capacity":"invalid","region":"north"}""");
+        using var malformedClassification = await editor.PostAsJsonAsync("/api/v1/objects",
+            request with { Classification = (DataClassification)(-1) });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, malformedClassification.StatusCode);
         using var invalid = await editor.PostAsJsonAsync("/api/v1/objects", request);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
         using var created = await editor.PostAsJsonAsync("/api/v1/objects",
