@@ -384,6 +384,7 @@ export default function App() {
           type="search"
           data-testid="catalog-search"
           aria-label={en.searchLabel}
+          title={en.searchHint}
           placeholder={en.searchPlaceholder}
           value={search}
           onChange={(e) => setSearch(e.target.value)}

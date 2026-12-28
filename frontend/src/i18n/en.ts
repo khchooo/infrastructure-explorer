@@ -1,6 +1,7 @@
 export const en = {
   skipToCatalog: 'Skip to catalog',
   searchLabel: 'Search the object catalog',
+  searchHint: 'Search by key, title, owner, or type. Press Ctrl+K or Command+K to focus.',
   cloneHeading: 'Clone object',
   cloneDescription: 'Creates a root object with a new UUID, the same type and classification, and no copied grants, relationships, or sensitive details.',
   cloneKey: 'New object key',
@@ -15,7 +16,7 @@ export const en = {
   devIdentityLabel: 'Synthetic Dev Identity',
   sensitiveToggleOff: 'Sensitive details: Hidden (OFF)',
   sensitiveToggleOn: 'Sensitive details: Revealed (ON)',
-  searchPlaceholder: 'Search objects by key, title, owner, or type (Ctrl+K)',
+  searchPlaceholder: 'Search catalog',
   workspaceAll: 'All authorized workspaces',
   typeAll: 'All object types',
   newObjectButton: '+ New Object',
