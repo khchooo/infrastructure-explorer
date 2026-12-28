@@ -737,7 +737,7 @@ public sealed class CatalogService(
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && pg.SqlState == "23514")
+        catch (Exception ex) when (ex.GetBaseException() is PostgresException { SqlState: PostgresErrorCodes.CheckViolation })
         {
             return ServiceResult<CatalogObjectDetailDto>.Fail(422, "CONTAINMENT_CYCLE", "Containment cycle rejected by database constraint.");
         }
@@ -745,12 +745,8 @@ public sealed class CatalogService(
         {
             return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "The catalog object changed. Reload and retry.");
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        catch (Exception ex) when (ex.GetBaseException() is PostgresException
             { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected })
-        {
-            return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "Concurrent hierarchy move conflict; please retry.");
-        }
-        catch (PostgresException pg) when (pg.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
         {
             return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "Concurrent hierarchy move conflict; please retry.");
         }

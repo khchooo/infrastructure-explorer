@@ -182,6 +182,11 @@ public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : ICla
         var responses = await Task.WhenAll(
             client.PostAsJsonAsync($"/api/v1/objects/{a.Id}/move", new MoveObjectRequest(b.Id, a.RowVersion)),
             client.PostAsJsonAsync($"/api/v1/objects/{b.Id}/move", new MoveObjectRequest(a.Id, b.RowVersion)));
+        foreach (var response in responses.Where(response => (int)response.StatusCode >= 500))
+        {
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.Fail($"Hierarchy move returned {response.StatusCode}: {body.Split('\n')[0]}");
+        }
         Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
         Assert.Single(responses, response => response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity);
         using var scope = factory.Services.CreateScope();
