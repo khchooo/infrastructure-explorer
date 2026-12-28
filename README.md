@@ -62,6 +62,7 @@ dotnet run --project backend/src/InfrastructureExplorer.Api -- --migrate --seed
 - `docker-compose.yml` & `.env.example` — Repeatable synthetic local PostgreSQL setup (zero real credentials).
 - `AGENTS.md` & `.agents/skills/` — Antigravity rules, role routing, and 12 reusable specialist skills.
 - `docs/` — Planning and architecture documents:
+  - `docs/CODEX_SKILL_PACK.md` — Optional Codex tooling and security-first rollout guide.
   - `docs/PROJECT_BRIEF.md` — Product scope, data-source separation, and open decisions.
   - `docs/MILESTONES.md` — Delivery plan (`M0`–`M8` + post-pilot `M9` Failure Simulation).
   - `docs/ARCHITECTURE_BASELINE.md` — M1 prototype audit, `E2E-M1-01` acceptance scenario, core graph/versioning model.

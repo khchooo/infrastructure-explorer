@@ -59,6 +59,10 @@ Load the matching skill under `.agents/skills/<skill-name>/SKILL.md` before perf
 | **DevOps / Release Engineer** | `devops-release` | Repeatable local/remote environments, CI checks, migrations/backup checks, release readiness |
 | **Documentation & Localization Specialist** | `documentation-localization` | User/developer docs, translation keys, EN/HY/RU terminology consistency |
 
+### Optional development tooling skills
+
+The project-local `ponytail` and `unslop` text adaptations are opt-in helpers, not replacement roles. Load only when explicitly requested. They cannot override the required project roles, approved decisions (including DEC-03), acceptance checks or milestone gates. External plugins, lifecycle hooks, CLI tools, MCP connections, model providers and credentials require separate review. See `docs/CODEX_SKILL_PACK.md`.
+
 ## Milestone Workflow
 
 1. **Inspect first:** Check branch, git status, `docs/MILESTONES.md`, `docs/DECISIONS.md`, `docs/IMPLEMENTATION_STATUS.md`, and relevant `FR`/`BR`/`AC` IDs.
