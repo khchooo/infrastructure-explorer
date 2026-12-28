@@ -67,6 +67,133 @@ public sealed class ExplorerApiFactory : WebApplicationFactory<Program>, IAsyncL
 public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : IClassFixture<ExplorerApiFactory>
 {
     [Fact]
+    public async Task Object_Type_Schema_Validates_Writes_And_Retirement_Preserves_Identity()
+    {
+        await factory.ResetAndSeedAsync();
+        using var admin = factory.CreateClientAs("admin-sec");
+        using var editor = factory.CreateClientAs("editor-core");
+        var type = new CreateObjectTypeRequest("SyntheticQueue", "Synthetic queue", "data", [],
+            new Dictionary<string, CatalogAttributeRule>
+            {
+                ["capacity"] = new("number", true, null, CopyOnClone: true),
+                ["region"] = new("enum", true, ["north", "south"], CopyOnClone: true),
+            });
+        using var denied = await editor.PostAsJsonAsync("/api/v1/object-types", type);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var typeResponse = await admin.PostAsJsonAsync("/api/v1/object-types", type);
+        Assert.Equal(HttpStatusCode.Created, typeResponse.StatusCode);
+
+        var request = new CreateObjectRequest("QUEUE-SYNTHETIC", "Synthetic queue", "", type.Key,
+            SyntheticSeedData.WsCoreId, null, "QA", "Synthetic", DataClassification.Internal, null, null,
+            """{"capacity":"invalid","region":"north"}""");
+        using var invalid = await editor.PostAsJsonAsync("/api/v1/objects", request);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
+        using var created = await editor.PostAsJsonAsync("/api/v1/objects",
+            request with { AttributesJson = """{"capacity":5,"region":"north"}""" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var item = (await created.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!.Object;
+
+        using var clone = await editor.PostAsJsonAsync($"/api/v1/objects/{item.Id}/clone",
+            new CloneObjectRequest("QUEUE-CLONE", "Cloned queue", request.WorkspaceId, null));
+        Assert.Equal(HttpStatusCode.Created, clone.StatusCode);
+        var cloned = (await clone.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!;
+        using var attributes = JsonDocument.Parse(cloned.AttributesJson);
+        Assert.Equal(5, attributes.RootElement.GetProperty("capacity").GetInt32());
+
+        using var retired = await editor.PostAsJsonAsync($"/api/v1/objects/{item.Id}/retire",
+            new RetireObjectRequest(item.RowVersion));
+        Assert.Equal(HttpStatusCode.OK, retired.StatusCode);
+        var historical = (await retired.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!.Object;
+        Assert.Equal(item.Id, historical.Id);
+        Assert.Equal("Retired", historical.Lifecycle);
+        var active = await editor.GetFromJsonAsync<List<CatalogObjectSummaryDto>>("/api/v1/objects", ExplorerApiFactory.JsonOptions);
+        Assert.DoesNotContain(active!, entry => entry.Id == item.Id);
+    }
+
+    [Fact]
+    public async Task Catalog_Routes_Reject_Missing_And_Unknown_Identities()
+    {
+        using var anonymous = factory.CreateClient();
+        using var unknown = factory.CreateClientAs("unknown-synthetic-user");
+        foreach (var path in new[] { "/api/v1/objects", "/api/v1/relationships", "/api/v1/object-types" })
+        {
+            using var missingResponse = await anonymous.GetAsync(path);
+            using var invalidResponse = await unknown.GetAsync(path);
+            Assert.Equal(HttpStatusCode.Unauthorized, missingResponse.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, invalidResponse.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Clone_Creates_An_Isolated_Canonical_Object()
+    {
+        await factory.ResetAndSeedAsync();
+        using var client = factory.CreateClientAs("admin-sec");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
+        var source = await db.CatalogObjects.SingleAsync(o => o.ObjectKey == "SVC-AUTH-TOKEN");
+        source.SensitiveNotes = "Synthetic source-only note";
+        source.AttributesJson = """{"externalId":"synthetic-source-only"}""";
+        await db.SaveChangesAsync();
+
+        var request = new CloneObjectRequest("SVC-CLONE", "Synthetic clone", source.WorkspaceId, null);
+        using var response = await client.PostAsJsonAsync($"/api/v1/objects/{source.Id}/clone", request);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var result = (await response.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!;
+        Assert.NotEqual(source.Id, result.Object.Id);
+        Assert.NotEqual(Guid.Empty, result.Object.Id);
+        Assert.Empty(result.ReuseGrants);
+        Assert.Empty(result.IncomingRelationships);
+        Assert.Empty(result.OutgoingRelationships);
+        Assert.Empty(result.DirectChildren);
+        var stored = await db.CatalogObjects.AsNoTracking().SingleAsync(o => o.Id == result.Object.Id);
+        Assert.Equal(source.Classification, stored.Classification);
+        Assert.Null(stored.SensitiveNotes);
+        Assert.Null(stored.SensitiveEndpoint);
+        Assert.Equal("{}", stored.AttributesJson);
+        Assert.Equal("Synthetic source-only note", source.SensitiveNotes);
+
+        using var viewer = factory.CreateClientAs("viewer-core");
+        using var denied = await viewer.PostAsJsonAsync($"/api/v1/objects/{source.Id}/clone",
+            request with { ObjectKey = "DENIED-CLONE" });
+        Assert.False(denied.IsSuccessStatusCode);
+        Assert.False(await db.CatalogObjects.AnyAsync(o => o.ObjectKey == "DENIED-CLONE"));
+    }
+
+    [Fact]
+    public async Task Opposite_Moves_Commit_At_Most_One_Change()
+    {
+        await factory.ResetAndSeedAsync();
+        using var client = factory.CreateClientAs("editor-core");
+        async Task<CatalogObjectSummaryDto> CreateRootAsync(string key)
+        {
+            using var response = await client.PostAsJsonAsync("/api/v1/objects", new CreateObjectRequest(
+                key, key, "", "Service", SyntheticSeedData.WsCoreId, null, "QA", "Synthetic",
+                DataClassification.Internal, null, null, "{}"));
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!.Object;
+        }
+
+        var a = await CreateRootAsync("SVC-RACE-A");
+        var b = await CreateRootAsync("SVC-RACE-B");
+        var responses = await Task.WhenAll(
+            client.PostAsJsonAsync($"/api/v1/objects/{a.Id}/move", new MoveObjectRequest(b.Id, a.RowVersion)),
+            client.PostAsJsonAsync($"/api/v1/objects/{b.Id}/move", new MoveObjectRequest(a.Id, b.RowVersion)));
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Single(responses, response => response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
+        var records = await db.CatalogObjects.AsNoTracking().Where(o => o.Id == a.Id || o.Id == b.Id).ToListAsync();
+        Assert.Single(records, record => record.ParentObjectId.HasValue && record.RowVersion == 2);
+        Assert.Single(records, record => record.ParentObjectId is null && record.RowVersion == 1);
+        Assert.Equal(1, await db.AuditEvents.CountAsync(audit =>
+            audit.Action == "MOVE_OBJECT" && (audit.TargetId == a.Id || audit.TargetId == b.Id)));
+        var changed = records.Single(record => record.ParentObjectId.HasValue);
+        using var stale = await client.PostAsJsonAsync($"/api/v1/objects/{changed.Id}/move", new MoveObjectRequest(null, 1));
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+    }
+
+    [Fact]
     public async Task Seed_Is_Idempotent_And_Preserves_Canonical_Ids_For_E2E_M1_01()
     {
         await factory.ResetAndSeedAsync();

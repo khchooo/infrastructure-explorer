@@ -50,8 +50,62 @@ public sealed class CatalogService(
             .AsNoTracking()
             .Where(t => t.IsActive)
             .OrderBy(t => t.Key)
-            .Select(t => new ObjectTypeDto(t.Id, t.Key, t.Name, t.Category, t.AllowedParentTypeKeys, t.SchemaVersion))
+            .Select(t => new ObjectTypeDto(t.Id, t.Key, t.Name, t.Category, t.AllowedParentTypeKeys, t.SchemaVersion, t.AttributeSchemaJson))
             .ToListAsync(ct);
+
+    public async Task<ServiceResult<ObjectTypeDto>> CreateObjectTypeAsync(
+        UserContext user, CreateObjectTypeRequest request, CancellationToken ct)
+    {
+        var workspaceIds = await db.Workspaces.Select(w => w.Id).ToListAsync(ct);
+        if (workspaceIds.Count == 0 || workspaceIds.Any(id => !user.HasWorkspaceAccess(id, WorkspaceRole.Admin)))
+        {
+            return ServiceResult<ObjectTypeDto>.Fail(403, "TYPE_ADMIN_REQUIRED", "Administration across all workspaces is required.");
+        }
+
+        var key = request.Key?.Trim() ?? string.Empty;
+        var name = request.Name?.Trim() ?? string.Empty;
+        var category = request.Category?.Trim() ?? string.Empty;
+        var parents = request.AllowedParentTypeKeys ?? [];
+        var attributes = request.Attributes ?? [];
+        if (key.Length is 0 or > 64 || name.Length is 0 or > 120 || category.Length is 0 or > 32
+            || attributes.Count > 64 || attributes.Any(pair => pair.Key.Length is 0 or > 64
+                || pair.Value is null || pair.Value.Kind is not ("string" or "number" or "boolean" or "enum")
+                || (pair.Value.Kind == "enum" && (pair.Value.Options is not { Length: > 0 and <= 64 }
+                    || pair.Value.Options.Any(option => string.IsNullOrWhiteSpace(option) || option.Length > 120)))))
+        {
+            return ServiceResult<ObjectTypeDto>.Fail(422, "INVALID_OBJECT_TYPE", "The type metadata or attribute schema is invalid.");
+        }
+
+        var parentKeys = await db.ObjectTypes.Where(t => t.IsActive).Select(t => t.Key).ToListAsync(ct);
+        if (parents.Any(parent => parent != key && !parentKeys.Contains(parent, StringComparer.Ordinal)))
+        {
+            return ServiceResult<ObjectTypeDto>.Fail(422, "INVALID_PARENT_TYPE", "A declared parent type is unavailable.");
+        }
+
+        var type = new ObjectType
+        {
+            Id = Guid.NewGuid(), Key = key, Name = name, Category = category,
+            AllowedParentTypeKeys = parents.Distinct(StringComparer.Ordinal).ToArray(),
+            AttributeSchemaJson = JsonSerializer.Serialize(attributes),
+        };
+        db.ObjectTypes.Add(type);
+        db.AuditEvents.Add(new AuditEvent
+        {
+            Id = Guid.NewGuid(), ActorId = user.UserId, Action = "CREATE_OBJECT_TYPE",
+            TargetType = "ObjectType", TargetId = type.Id, Outcome = "Allowed", OccurredAtUtc = DateTime.UtcNow,
+        });
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            return ServiceResult<ObjectTypeDto>.Fail(409, "DUPLICATE_OBJECT_TYPE", "An object type with this key already exists.");
+        }
+
+        return ServiceResult<ObjectTypeDto>.Created(new(
+            type.Id, type.Key, type.Name, type.Category, type.AllowedParentTypeKeys, type.SchemaVersion, type.AttributeSchemaJson));
+    }
 
     public async Task<IReadOnlyList<RelationshipTypeDto>> GetRelationshipTypesAsync(CancellationToken ct) =>
         await db.RelationshipTypes
@@ -115,14 +169,12 @@ public sealed class CatalogService(
 
             if (workspaceId.HasValue)
             {
-                var belongsToWorkspace = obj.WorkspaceId == workspaceId.Value;
-                var grantedToWorkspace = obj.ReuseGrants.Any(g => g.TargetWorkspaceId == workspaceId.Value && g.IsCurrentlyEffective(utcNow));
-                if (!belongsToWorkspace && !grantedToWorkspace)
+                if (!policy.CanUseObjectInWorkspace(user, obj, workspaceId.Value, obj.ReuseGrants, utcNow))
                 {
                     continue;
                 }
 
-                isReusedViaGrant = !belongsToWorkspace && grantedToWorkspace;
+                isReusedViaGrant = obj.WorkspaceId != workspaceId.Value;
             }
 
             if (!string.IsNullOrWhiteSpace(objectTypeKey)
@@ -160,7 +212,8 @@ public sealed class CatalogService(
                 }
             }
 
-            results.Add(CatalogProjectionMapper.ToSummary(obj, isReusedViaGrant, allowRevealForObject, visibleParentKey));
+            results.Add(CatalogProjectionMapper.ToSummary(obj, isReusedViaGrant, allowRevealForObject, visibleParentKey,
+                policy.CanRevealSensitive(user, obj.WorkspaceId)));
         }
 
         if (revealSensitive)
@@ -254,7 +307,7 @@ public sealed class CatalogService(
             }
 
             var relReveal = allowReveal && policy.CanRevealSensitive(user, rel.WorkspaceId);
-            var dto = CatalogProjectionMapper.ToRelationshipDto(rel, relReveal);
+            var dto = CatalogProjectionMapper.ToRelationshipDto(rel, relReveal, policy.CanRevealSensitive(user, rel.WorkspaceId));
             if (rel.SourceObjectId == obj.Id)
             {
                 outgoing.Add(dto);
@@ -284,7 +337,8 @@ public sealed class CatalogService(
                 g.ExpiresAtUtc))
             .ToList();
 
-        var summary = CatalogProjectionMapper.ToSummary(obj, isReusedViaGrant, allowReveal, visibleParentKey);
+        var summary = CatalogProjectionMapper.ToSummary(obj, isReusedViaGrant, allowReveal, visibleParentKey,
+            policy.CanRevealSensitive(user, obj.WorkspaceId));
         var detail = new CatalogObjectDetailDto(
             Object: summary,
             Description: obj.Description,
@@ -299,14 +353,46 @@ public sealed class CatalogService(
         return ServiceResult<CatalogObjectDetailDto>.Ok(detail);
     }
 
+    public async Task<ServiceResult<CatalogObjectDetailDto>> CloneObjectAsync(
+        UserContext user, Guid sourceId, CloneObjectRequest request, CancellationToken ct)
+    {
+        var source = await db.CatalogObjects.AsNoTracking()
+            .Include(o => o.ObjectType)
+            .Include(o => o.ReuseGrants)
+            .FirstOrDefaultAsync(o => o.Id == sourceId && o.Lifecycle == RecordLifecycle.Active, ct);
+        if (source is null || !policy.CanReadObject(user, source, source.ReuseGrants, DateTime.UtcNow, out _))
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
+        }
+
+        if (!policy.CanUseObjectInWorkspace(user, source, request.WorkspaceId, source.ReuseGrants, DateTime.UtcNow))
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(403, "CLONE_SCOPE_DENIED", "The source is unavailable for cloning in the destination workspace.");
+        }
+
+        // Only explicitly cloneable attributes are carried forward, never legacy free-form JSON.
+        var schema = ReadAttributeSchema(source.ObjectType);
+        using var attributes = JsonDocument.Parse(source.AttributesJson);
+        var copied = attributes.RootElement.EnumerateObject()
+            .Where(attribute => schema.TryGetValue(attribute.Name, out var rule) && rule.CopyOnClone)
+            .ToDictionary(attribute => attribute.Name, attribute => attribute.Value);
+        var create = new CreateObjectRequest(
+            request.ObjectKey, request.Title, string.Empty, source.ObjectType.Key, request.WorkspaceId,
+            request.ParentObjectId, string.Empty, source.Environment, source.Classification, null, null,
+            JsonSerializer.Serialize(copied));
+        return await CreateObjectAsync(user, create, ct);
+    }
+
     public async Task<ServiceResult<CatalogObjectDetailDto>> CreateObjectAsync(
         UserContext user,
         CreateObjectRequest request,
         CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(request.ObjectKey) || string.IsNullOrWhiteSpace(request.Title))
+        if (string.IsNullOrWhiteSpace(request.ObjectKey) || string.IsNullOrWhiteSpace(request.Title)
+            || request.ObjectKey.Trim().Length > 64 || request.Title.Trim().Length > 200)
         {
-            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "VALIDATION_ERROR", "ObjectKey and Title are required.");
+            return ServiceResult<CatalogObjectDetailDto>.Fail(
+                422, "VALIDATION_ERROR", "Object key and title are required and must fit their catalog limits.");
         }
 
         var wsGrant = user.GetWorkspaceGrant(request.WorkspaceId);
@@ -322,7 +408,7 @@ public sealed class CatalogService(
         }
 
         var objectType = await db.ObjectTypes.AsNoTracking()
-            .FirstOrDefaultAsync(t => t.Key == request.ObjectTypeKey.Trim() && t.IsActive, ct);
+            .FirstOrDefaultAsync(t => t.Key == (request.ObjectTypeKey ?? string.Empty).Trim() && t.IsActive, ct);
         if (objectType is null)
         {
             return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_OBJECT_TYPE", $"Unknown or inactive object type '{request.ObjectTypeKey}'.");
@@ -335,9 +421,9 @@ public sealed class CatalogService(
         }
 
         var attributesJson = string.IsNullOrWhiteSpace(request.AttributesJson) ? "{}" : request.AttributesJson.Trim();
-        if (!IsValidJsonObject(attributesJson))
+        if (!AreAttributesValid(attributesJson, objectType))
         {
-            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_ATTRIBUTES_JSON", "AttributesJson must be a valid JSON object.");
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_ATTRIBUTES_JSON", "Attributes must match the object type schema.");
         }
 
         if (request.ParentObjectId.HasValue)
@@ -348,6 +434,11 @@ public sealed class CatalogService(
                 .FirstOrDefaultAsync(p => p.Id == request.ParentObjectId.Value && p.Lifecycle == RecordLifecycle.Active, ct);
 
             if (parent is null)
+            {
+                return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_PARENT", "Specified parent object does not exist.");
+            }
+
+            if (parent.Classification > wsGrant.Clearance)
             {
                 return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_PARENT", "Specified parent object does not exist.");
             }
@@ -377,8 +468,8 @@ public sealed class CatalogService(
             Environment = string.IsNullOrWhiteSpace(request.Environment) ? "Synthetic" : request.Environment.Trim(),
             Classification = request.Classification,
             Lifecycle = RecordLifecycle.Active,
-            SensitiveEndpoint = string.IsNullOrWhiteSpace(request.SensitiveEndpoint) ? null : request.SensitiveEndpoint.Trim(),
-            SensitiveNotes = string.IsNullOrWhiteSpace(request.SensitiveNotes) ? null : request.SensitiveNotes.Trim(),
+            SensitiveEndpoint = policy.CanRevealSensitive(user, request.WorkspaceId) ? request.SensitiveEndpoint?.Trim() : null,
+            SensitiveNotes = policy.CanRevealSensitive(user, request.WorkspaceId) ? request.SensitiveNotes?.Trim() : null,
             AttributesJson = attributesJson,
             RowVersion = 1,
             CreatedAtUtc = now,
@@ -399,7 +490,14 @@ public sealed class CatalogService(
             OccurredAtUtc = now,
         });
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(409, "DUPLICATE_OBJECT_KEY", "An object with this key already exists.");
+        }
 
         var created = await GetObjectDetailAsync(user, entity.Id, revealSensitive: false, ct);
         return ServiceResult<CatalogObjectDetailDto>.Created(created.Value!);
@@ -411,7 +509,7 @@ public sealed class CatalogService(
         UpdateObjectRequest request,
         CancellationToken ct)
     {
-        var obj = await db.CatalogObjects.FirstOrDefaultAsync(o => o.Id == id, ct);
+        var obj = await db.CatalogObjects.Include(o => o.ObjectType).FirstOrDefaultAsync(o => o.Id == id, ct);
         if (obj is null)
         {
             return ServiceResult<CatalogObjectDetailDto>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
@@ -440,9 +538,9 @@ public sealed class CatalogService(
         }
 
         var attributesJson = string.IsNullOrWhiteSpace(request.AttributesJson) ? obj.AttributesJson : request.AttributesJson.Trim();
-        if (!IsValidJsonObject(attributesJson))
+        if (!AreAttributesValid(attributesJson, obj.ObjectType))
         {
-            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_ATTRIBUTES_JSON", "AttributesJson must be a valid JSON object.");
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_ATTRIBUTES_JSON", "Attributes must match the object type schema.");
         }
 
         obj.Title = request.Title.Trim();
@@ -486,6 +584,44 @@ public sealed class CatalogService(
         return await GetObjectDetailAsync(user, obj.Id, revealSensitive: false, ct);
     }
 
+    public async Task<ServiceResult<CatalogObjectDetailDto>> RetireObjectAsync(
+        UserContext user, Guid id, RetireObjectRequest request, CancellationToken ct)
+    {
+        var obj = await db.CatalogObjects.FirstOrDefaultAsync(o => o.Id == id, ct);
+        if (obj is null || !policy.CanEditObject(user, obj))
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
+        }
+        if (obj.RowVersion != request.ExpectedRowVersion)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "The catalog object changed. Reload and retry.");
+        }
+        if (obj.Lifecycle == RecordLifecycle.Retired)
+        {
+            return await GetObjectDetailAsync(user, id, revealSensitive: false, ct);
+        }
+
+        obj.Lifecycle = RecordLifecycle.Retired;
+        obj.RowVersion++;
+        obj.UpdatedAtUtc = DateTime.UtcNow;
+        db.AuditEvents.Add(new AuditEvent
+        {
+            Id = Guid.NewGuid(), ActorId = user.UserId, Action = "RETIRE_OBJECT",
+            TargetType = "CatalogObject", TargetId = id, WorkspaceId = obj.WorkspaceId,
+            Outcome = "Allowed", OccurredAtUtc = obj.UpdatedAtUtc,
+        });
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "The catalog object changed. Reload and retry.");
+        }
+
+        return await GetObjectDetailAsync(user, id, revealSensitive: false, ct);
+    }
+
     public async Task<ServiceResult<CatalogObjectDetailDto>> MoveObjectAsync(
         UserContext user,
         Guid id,
@@ -527,6 +663,11 @@ public sealed class CatalogService(
                 .FirstOrDefaultAsync(p => p.Id == request.NewParentObjectId.Value && p.Lifecycle == RecordLifecycle.Active, ct);
 
             if (newParent is null)
+            {
+                return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_PARENT", "Target parent object does not exist.");
+            }
+
+            if (newParent.Classification > user.GetWorkspaceGrant(obj.WorkspaceId)!.Clearance)
             {
                 return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_PARENT", "Target parent object does not exist.");
             }
@@ -588,12 +729,19 @@ public sealed class CatalogService(
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg && pg.SqlState == "23514")
         {
-            await tx.RollbackAsync(ct);
             return ServiceResult<CatalogObjectDetailDto>.Fail(422, "CONTAINMENT_CYCLE", "Containment cycle rejected by database constraint.");
         }
-        catch (PostgresException pg) when (pg.SqlState == "40001")
+        catch (DbUpdateConcurrencyException)
         {
-            await tx.RollbackAsync(ct);
+            return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "The catalog object changed. Reload and retry.");
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected })
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "Concurrent hierarchy move conflict; please retry.");
+        }
+        catch (PostgresException pg) when (pg.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected)
+        {
             return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "Concurrent hierarchy move conflict; please retry.");
         }
 
@@ -647,7 +795,7 @@ public sealed class CatalogService(
             }
 
             var allowReveal = revealSensitive && policy.CanRevealSensitive(user, rel.WorkspaceId);
-            visible.Add(CatalogProjectionMapper.ToRelationshipDto(rel, allowReveal));
+            visible.Add(CatalogProjectionMapper.ToRelationshipDto(rel, allowReveal, policy.CanRevealSensitive(user, rel.WorkspaceId)));
         }
 
         return ServiceResult<IReadOnlyList<RelationshipDto>>.Ok(visible);
@@ -904,12 +1052,44 @@ public sealed class CatalogService(
         await db.SaveChangesAsync(ct);
     }
 
-    private static bool IsValidJsonObject(string json)
+    private static Dictionary<string, CatalogAttributeRule> ReadAttributeSchema(ObjectType type) =>
+        JsonSerializer.Deserialize<Dictionary<string, CatalogAttributeRule>>(type.AttributeSchemaJson) ?? [];
+
+    private static bool AreAttributesValid(string json, ObjectType type)
     {
         try
         {
             using var doc = JsonDocument.Parse(json);
-            return doc.RootElement.ValueKind == JsonValueKind.Object;
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || json.Length > 32_768)
+            {
+                return false;
+            }
+
+            var schema = ReadAttributeSchema(type);
+            var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var attribute in doc.RootElement.EnumerateObject())
+            {
+                if (!values.TryAdd(attribute.Name, attribute.Value))
+                {
+                    return false;
+                }
+            }
+            if (schema.Count == 0) return true;
+            if (values.Keys.Any(key => !schema.ContainsKey(key))) return false;
+
+            return schema.All(pair =>
+            {
+                if (!values.TryGetValue(pair.Key, out var value)) return !pair.Value.Required;
+                return pair.Value.Kind switch
+                {
+                    "string" => value.ValueKind == JsonValueKind.String,
+                    "number" => value.ValueKind == JsonValueKind.Number,
+                    "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                    "enum" => value.ValueKind == JsonValueKind.String
+                        && pair.Value.Options!.Contains(value.GetString(), StringComparer.Ordinal),
+                    _ => false,
+                };
+            });
         }
         catch (JsonException)
         {

@@ -1,12 +1,12 @@
 # Implementation status
 
-Status: `M0` (`802e01e`) and `M1` (`730ba4e`) merged on `main`; **`M2` (Object Catalog & Graph Foundation)** implemented and verified on branch `feature/m2-object-catalog` (pending human review). `reference/Infrastructure_Explorer_Concept_v4.html` and `Infrastructure_Explorer_Codex_Package.zip` remain untouched.
+Status: `M0` (`802e01e`) and `M1` (`730ba4e`) merged on `main`. M2 is under verification on `feature/m2-object-catalog` in draft PR #3. The original reference and starter archive are preserved.
 
 | Milestone | Status | Scope / Evidence | Blockers |
 |---|---|---|---|
 | `M0` | **Completed** (`main` @ `802e01e`, PR #1) | Root `AGENTS.md`, 12 skills under `.agents/skills/`, `docs/PROJECT_BRIEF.md`, `docs/MILESTONES.md`, extracted baseline docs & V4 reference | None |
 | `M1` | **Completed** (`main` @ `730ba4e`, PR #2) | `docs/ARCHITECTURE_BASELINE.md`, `E2E-M1-01` scenario, core graph/versioning model, architecture decisions | None |
-| `M2` | **Ready for review** (`feature/m2-object-catalog`) | `.NET 10 LTS` modular monolith (`Domain`/`Infrastructure`/`Api`/`Tests`), EF Core PostgreSQL 16 migrations + recursive-CTE cycle trigger, server-side RBAC + workspace scope + 3-tier classification + default-OFF DTO projection, deterministic `E2E-M1-01` synthetic seed, React + TypeScript (Vite) catalog UI, 9/9 backend PostgreSQL tests, 1/1 frontend test, 5/5 browser smoke test checks | Human review & merge of M2 draft PR |
+| `M2` | **Verifying** (`feature/m2-object-catalog`) | Catalog, typed relationships, clone and retirement, server-side workspace and sensitivity policy, synthetic seed, and catalog UI. Verification evidence is recorded below. | Current PostgreSQL integration and browser checks, then human review |
 | `M3` | Not started (Next) | Architecture Builder canvas with draft and publish workflow (`Release` + `ReleaseItem` immutable manifests) | Approve `OQ-03c` (React Flow + ELK.js) and `OQ-02`/`OQ-09` (publication/review policy) before M3 |
 | `M4` | Not started | Enterprise Map, Dependency Explorer, and published relationship provenance | Complete `M3` |
 | `M5` | Not started | Scoped Object Details, API catalog, `EN`/`HY`/`RU` UI, Enterprise AI Agent reference product | Complete `M4`; confirm `OQ-11` |
@@ -26,7 +26,7 @@ Status: `M0` (`802e01e`) and `M1` (`730ba4e`) merged on `main`; **`M2` (Object C
   - Diagram placements (`DIA-CHANNELS-01`, `DIA-AI-AGENT-01`), independent per-diagram layout coordinates, draft editing, and atomic immutable publication (`REL-MAN-01`/`02`/`03`) → **`M3`**.
   - Published-only Dependency Explorer traversal, upstream/downstream filtering, clickable source-diagram provenance links, and draft-edit isolation verification against published Dependency Explorer views → **`M4`**.
 
-## M2 Verified Checks & Commands (`2026-12-22`)
+## Prior M2 verification on `49c4c08` (`2026-12-22`)
 
 - **Remote stack verification:** `.NET SDK 10.0.115`, `Node.js v22.23.5`, `PostgreSQL 16.16` verified locally with zero build blockers (transitive `System.Security.Cryptography.Pkcs` NuGet advisory resolved to `11.0.1`, 0 build warnings).
 - **Migrations & repeatable seed:** `dotnet run --project backend/src/InfrastructureExplorer.Api -- --migrate --seed` executed twice against PostgreSQL 16 `infra_explorer` — both migrations (`InitialObjectCatalog`, `AddContainmentCycleTrigger`) applied cleanly; second run reported database up-to-date with zero duplicate rows and unchanged canonical UUIDs.
@@ -35,3 +35,12 @@ Status: `M0` (`802e01e`) and `M1` (`730ba4e`) merged on `main`; **`M2` (Object C
 - **Live browser smoke test (`http://127.0.0.1:5173`):** **5/5 checks passed** — verified Architecture Mode with 0 `Healthy` labels and 0 unexpected console errors, `editor-core` (7 objects + authorized reveal/redact toggle on `SVC-AUTH-TOKEN`), `editor-payments` (2 objects with `Reused via grant` badge and ungranted objects omitted), and `viewer-core` (5 objects with `DB-LEDGER-CORE` and `+ New Object` hidden + `403` denial reverting sensitive toggle to OFF).
 
 - **2026-12-28 (developer tooling review branch `setup/codex-skill-pack`):** Added opt-in text-only Ponytail and Unslop project adaptations with upstream attribution, preserved existing 12 roles, and documented five pending external tool installations and review gates in `docs/CODEX_SKILL_PACK.md`. Reviewed instruction text and compatibility with repository constraints; local SkillSpector scans and Codex discovery verification remain pending. No application code, milestone status, or gate changes.
+
+## M2 verification after integrating main (`2026-12-28`)
+
+- Merged `main` at `3a6b4d7` into the existing M2 branch. The original locked frontend built and its Vitest test passed before dependency upgrades.
+- Incremental frontend verification passed for React 19.3.1, Node 26.15.1, and Vite 8.4.6 with Vitest 4.1.12. TypeScript 7.1.2 initially rejected the CSS side-effect import. Adding Vite's client declarations resolved the type error.
+- The npm audit flagged high-severity `parse5` through jsdom. After upgrading jsdom to 31.3.0 and performing a clean install using the official registry, the production build and frontend test passed and npm audit returned zero advisories.
+- Added PostgreSQL integration cases for clone isolation, typed enum and numeric attributes, retirement, concurrent opposite moves, stale versions, and missing or unknown identities. PostgreSQL migrations serialize concurrent parent writes and add object-type attribute schemas.
+- The Windows backend baseline could not run with the installed .NET 8 SDK (`MSB4068` on the solution) and the Docker engine was stopped. The GitHub Actions workflow is configured for .NET 10 and PostgreSQL 16.16 to run the current backend tests and repeat migration and seed commands.
+- Applied ASH blue to the catalog skip link and focus styling. The frontend test checks the skip-link target, named search, and sensitive-toggle state. A live browser and assistive-technology review of this revision remain pending.

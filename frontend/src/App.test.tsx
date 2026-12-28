@@ -133,6 +133,11 @@ describe('M2 Object Catalog UI', () => {
     });
 
     expect(screen.getByTestId('sensitive-toggle')).toHaveTextContent('Sensitive details: Hidden (OFF)');
+    expect(screen.getByRole('button', { name: /sensitive details/i })).toHaveAttribute('aria-pressed', 'false');
+    const skipLink = screen.getByRole('link', { name: 'Skip to catalog' });
+    expect(skipLink).toHaveAttribute('href', '#catalog-content');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'catalog-content');
+    expect(screen.getByRole('searchbox', { name: 'Search the object catalog' })).toBeInTheDocument();
     expect(await screen.findByTestId('sensitive-panel')).toHaveTextContent('Sensitive Fields Redacted (Toggle OFF)');
     expect(screen.queryByText(/healthy/i)).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalled();

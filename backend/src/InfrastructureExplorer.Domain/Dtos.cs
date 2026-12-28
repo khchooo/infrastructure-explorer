@@ -22,7 +22,14 @@ public sealed record ObjectTypeDto(
     string Name,
     string Category,
     string[] AllowedParentTypeKeys,
-    int SchemaVersion);
+    int SchemaVersion,
+    string AttributeSchemaJson);
+
+public sealed record CatalogAttributeRule(string Kind, bool Required, string[]? Options, bool CopyOnClone = false);
+
+public sealed record CreateObjectTypeRequest(
+    string Key, string Name, string Category, string[]? AllowedParentTypeKeys,
+    Dictionary<string, CatalogAttributeRule>? Attributes);
 
 public sealed record RelationshipTypeDto(
     Guid Id,
@@ -127,6 +134,9 @@ public sealed record CreateObjectRequest(
     string? SensitiveNotes,
     string? AttributesJson);
 
+public sealed record CloneObjectRequest(string ObjectKey, string Title, Guid WorkspaceId, Guid? ParentObjectId);
+public sealed record RetireObjectRequest(int ExpectedRowVersion);
+
 public sealed record UpdateObjectRequest(
     string Title,
     string Description,
@@ -171,7 +181,8 @@ public static class CatalogProjectionMapper
         CatalogObject obj,
         bool isReusedViaGrant,
         bool revealSensitive,
-        string? parentObjectKey)
+        string? parentObjectKey,
+        bool canInspectSensitive = false)
     {
         var hasSensitive = !string.IsNullOrWhiteSpace(obj.SensitiveEndpoint)
             || !string.IsNullOrWhiteSpace(obj.SensitiveNotes);
@@ -187,14 +198,14 @@ public static class CatalogProjectionMapper
             WorkspaceId: obj.WorkspaceId,
             WorkspaceKey: obj.Workspace.Key,
             WorkspaceName: obj.Workspace.Name,
-            ParentObjectId: obj.ParentObjectId,
+            ParentObjectId: parentObjectKey is null ? null : obj.ParentObjectId,
             ParentObjectKey: parentObjectKey,
             OwnerTeam: obj.OwnerTeam,
             Environment: obj.Environment,
             Classification: obj.Classification.ToString(),
             Lifecycle: obj.Lifecycle.ToString(),
             IsReusedViaGrant: isReusedViaGrant,
-            HasSensitiveFields: hasSensitive,
+            HasSensitiveFields: (revealSensitive || canInspectSensitive) && hasSensitive,
             SensitiveFieldsRevealed: revealSensitive && hasSensitive,
             SensitiveEndpoint: revealSensitive ? obj.SensitiveEndpoint : null,
             SensitiveNotes: revealSensitive ? obj.SensitiveNotes : null,
@@ -204,7 +215,8 @@ public static class CatalogProjectionMapper
 
     public static RelationshipDto ToRelationshipDto(
         CatalogRelationship rel,
-        bool revealSensitive)
+        bool revealSensitive,
+        bool canInspectSensitive = false)
     {
         var hasSensitive = !string.IsNullOrWhiteSpace(rel.SensitiveDetails);
 
@@ -227,7 +239,7 @@ public static class CatalogProjectionMapper
             Purpose: rel.Purpose,
             Criticality: rel.Criticality,
             Classification: rel.Classification.ToString(),
-            HasSensitiveDetails: hasSensitive,
+            HasSensitiveDetails: (revealSensitive || canInspectSensitive) && hasSensitive,
             SensitiveFieldsRevealed: revealSensitive && hasSensitive,
             SensitiveDetails: revealSensitive ? rel.SensitiveDetails : null,
             RowVersion: rel.RowVersion);

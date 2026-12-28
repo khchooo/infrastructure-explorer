@@ -12,6 +12,26 @@
   --accent-events: #ff82d9;
   --accent-warn: #ffcc70;
   --accent-danger: #ff6b81;
+  --action: #0a64c8;
+  --focus: #c9d7eb;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.skip-link {
+  position: absolute;
+  z-index: 2;
+  padding: 12px 16px;
+  background: var(--action);
+  color: white;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
 }
 
 * {
@@ -345,4 +365,15 @@ button:disabled {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+@media (max-width: 540px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rel-item,
+  .child-item {
+    flex-wrap: wrap;
+  }
 }

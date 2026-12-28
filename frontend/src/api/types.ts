@@ -24,6 +24,7 @@ export interface WorkspaceDto {
 }
 
 export interface ObjectTypeDto {
+  attributeSchemaJson?: string;
   id: string;
   key: string;
   name: string;

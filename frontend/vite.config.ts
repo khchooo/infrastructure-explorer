@@ -6,7 +6,6 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
-    allowedHosts: true,
     proxy: {
       '/api': {
         target: process.env.VITE_API_BASE_URL || 'http://127.0.0.1:5080',

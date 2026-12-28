@@ -26,7 +26,7 @@ builder.Services.AddDbContext<ExplorerDbContext>(options =>
 
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
 });
 
 builder.Services.AddCors(options =>
@@ -92,6 +92,10 @@ v1.MapGet("/workspaces", async (RequestUserAccessor accessor, CatalogService svc
 v1.MapGet("/object-types", async (CatalogService svc, CancellationToken ct) =>
     Results.Ok(await svc.GetObjectTypesAsync(ct)));
 
+v1.MapPost("/object-types", async (
+    CreateObjectTypeRequest request, RequestUserAccessor accessor, CatalogService svc, CancellationToken ct) =>
+    ToHttpResult(await svc.CreateObjectTypeAsync(accessor.CurrentUser!, request, ct)));
+
 v1.MapGet("/relationship-types", async (CatalogService svc, CancellationToken ct) =>
     Results.Ok(await svc.GetRelationshipTypesAsync(ct)));
 
@@ -129,6 +133,13 @@ v1.MapPost("/objects", async (
     return ToHttpResult(res, res.IsSuccess ? $"/api/v1/objects/{res.Value!.Object.Id}" : null);
 });
 
+v1.MapPost("/objects/{id:guid}/clone", async (
+    Guid id, CloneObjectRequest request, RequestUserAccessor accessor, CatalogService svc, CancellationToken ct) =>
+{
+    var res = await svc.CloneObjectAsync(accessor.CurrentUser!, id, request, ct);
+    return ToHttpResult(res, res.IsSuccess ? $"/api/v1/objects/{res.Value!.Object.Id}" : null);
+});
+
 v1.MapPatch("/objects/{id:guid}", async (
     Guid id,
     UpdateObjectRequest request,
@@ -139,6 +150,10 @@ v1.MapPatch("/objects/{id:guid}", async (
     var res = await svc.UpdateObjectAsync(accessor.CurrentUser!, id, request, ct);
     return ToHttpResult(res);
 });
+
+v1.MapPost("/objects/{id:guid}/retire", async (
+    Guid id, RetireObjectRequest request, RequestUserAccessor accessor, CatalogService svc, CancellationToken ct) =>
+    ToHttpResult(await svc.RetireObjectAsync(accessor.CurrentUser!, id, request, ct)));
 
 v1.MapPost("/objects/{id:guid}/move", async (
     Guid id,

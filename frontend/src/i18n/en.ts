@@ -1,4 +1,13 @@
 export const en = {
+  skipToCatalog: 'Skip to catalog',
+  searchLabel: 'Search the object catalog',
+  cloneHeading: 'Clone object',
+  cloneDescription: 'Creates a root object with a new UUID, the same type and classification, and no copied grants, relationships, or sensitive details.',
+  cloneKey: 'New object key',
+  cloneTitle: 'New title',
+  cloneWorkspace: 'Destination workspace',
+  cloneCreated: 'Created clone',
+  objectAttributes: 'Object attributes (JSON)',
   appTitle: 'Infrastructure Explorer',
   appSubtitle: 'Object Catalog & Graph Foundation · M2',
   architectureModePill: 'Architecture Mode · Logical Model Only',

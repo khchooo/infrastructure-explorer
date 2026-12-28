@@ -295,6 +295,10 @@ namespace InfrastructureExplorer.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<string>("AttributeSchemaJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("Category")
                         .IsRequired()
                         .HasMaxLength(32)

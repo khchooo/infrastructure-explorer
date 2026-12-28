@@ -7,9 +7,9 @@ Internal bank infrastructure catalog, architecture knowledge platform, and inter
 All fixtures and identities are **100% synthetic** (`Bambuchabank`). Synthetic Dev Auth is strictly refused outside `ASPNETCORE_ENVIRONMENT=Development`.
 
 ### Prerequisites
-- **.NET 10 LTS SDK** (verified `10.0.115`)
-- **Node.js 22+** & **npm** (verified `v22.23.5`)
-- **PostgreSQL 16+** (either local PostgreSQL service or `docker compose up -d postgres`)
+- **.NET 10 LTS SDK**
+- **Node.js 26 LTS** and npm
+- **PostgreSQL 16.16** (local instance or `docker compose up -d postgres`)
 
 ### 1. Start PostgreSQL 16
 Using Docker Compose:
@@ -38,7 +38,7 @@ ASPNETCORE_ENVIRONMENT=Development dotnet run --project backend/src/Infrastructu
 ### 4. Run the Frontend Catalog UI (React + Vite, port `5173`)
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 Open `http://127.0.0.1:5173` (or `http://localhost:5173`). Use the **Synthetic Dev Identity** switcher in the header (`editor-core`, `editor-payments`, `viewer-core`, `admin-sec`) to test workspace scoping, reuse grants, and default-OFF sensitive projection.

@@ -88,6 +88,12 @@ export const catalogApi = {
       body: JSON.stringify(body),
     }),
 
+  cloneObject: (userId: string, id: string, body: { objectKey: string; title: string; workspaceId: string }) =>
+    request<CatalogObjectDetail>(`/api/v1/objects/${id}/clone`, userId, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
   moveObject: (userId: string, id: string, newParentObjectId: string | null, expectedRowVersion: number) =>
     request<CatalogObjectDetail>(`/api/v1/objects/${id}/move`, userId, {
       method: 'POST',

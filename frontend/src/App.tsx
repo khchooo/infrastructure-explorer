@@ -40,6 +40,7 @@ export default function App() {
   const [newObjKey, setNewObjKey] = useState('');
   const [newObjTitle, setNewObjTitle] = useState('');
   const [newObjDesc, setNewObjDesc] = useState('');
+  const [newObjAttributes, setNewObjAttributes] = useState('');
   const [newObjType, setNewObjType] = useState('Service');
   const [newObjWs, setNewObjWs] = useState('');
   const [newObjParent, setNewObjParent] = useState('');
@@ -63,6 +64,9 @@ export default function App() {
   const [grantReason, setGrantReason] = useState('');
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const objectRequest = useRef(0);
+  const detailRequest = useRef(0);
+  const currentIdentity = useRef('');
 
   // Keyboard shortcut Ctrl+K / Cmd+K focuses catalog search.
   useEffect(() => {
@@ -85,6 +89,7 @@ export default function App() {
         if (!active) return;
         setIdentities(list);
         if (list.length > 0) {
+          currentIdentity.current = list[0].userId;
           setActiveUserId(list[0].userId);
         }
       })
@@ -142,7 +147,8 @@ export default function App() {
   }, [activeUserId]);
 
   const loadObjects = useCallback(async () => {
-    if (!activeUserId) return;
+    if (!activeUserId || activeUserId !== currentIdentity.current) return;
+    const request = ++objectRequest.current;
     setLoading(true);
     try {
       const list = await catalogApi.listObjects(activeUserId, {
@@ -151,18 +157,20 @@ export default function App() {
         type: typeFilter || undefined,
         revealSensitive,
       });
+      if (request !== objectRequest.current) return;
       setObjects(list);
       setSelectedId((prev) => {
         if (prev && list.some((item) => item.id === prev)) return prev;
         return list.length > 0 ? list[0].id : null;
       });
     } catch (err) {
+      if (request !== objectRequest.current) return;
       if (revealSensitive && err instanceof ApiClientError && (err.code === 'SENSITIVE_REVEAL_DENIED' || err.status === 403)) {
         setRevealSensitive(false);
       }
       setErrorBanner(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (request === objectRequest.current) setLoading(false);
     }
   }, [activeUserId, search, workspaceFilter, typeFilter, revealSensitive]);
 
@@ -171,15 +179,19 @@ export default function App() {
   }, [loadObjects]);
 
   const loadDetail = useCallback(async () => {
+    if (activeUserId !== currentIdentity.current) return;
+    const request = ++detailRequest.current;
     if (!activeUserId || !selectedId) {
       setDetail(null);
       return;
     }
     try {
       const data = await catalogApi.getObjectDetail(activeUserId, selectedId, revealSensitive);
+      if (request !== detailRequest.current) return;
       setDetail(data);
       setMoveParentId(data.object.parentObjectId ?? '');
     } catch (err) {
+      if (request !== detailRequest.current) return;
       if (revealSensitive && err instanceof ApiClientError && (err.code === 'SENSITIVE_REVEAL_DENIED' || err.status === 403)) {
         setRevealSensitive(false);
         setErrorBanner(err.message);
@@ -195,6 +207,10 @@ export default function App() {
   }, [loadDetail]);
 
   const handleToggleSensitive = () => {
+    ++objectRequest.current;
+    ++detailRequest.current;
+    setDetail(null);
+    setObjects([]);
     setErrorBanner(null);
     setStatusBanner(null);
     setRevealSensitive((prev) => !prev);
@@ -215,11 +231,14 @@ export default function App() {
         ownerTeam: newObjOwner,
         environment: 'Synthetic',
         classification: newObjClass,
+        attributesJson: newObjAttributes || undefined,
       });
+      if (activeUserId !== currentIdentity.current) return;
       setStatusBanner(`Created canonical object ${created.object.objectKey} (${created.object.id.slice(0, 8)}…).`);
       setNewObjKey('');
       setNewObjTitle('');
       setNewObjDesc('');
+      setNewObjAttributes('');
       setNewObjParent('');
       setShowCreateObject(false);
       setSelectedId(created.object.id);
@@ -241,6 +260,7 @@ export default function App() {
         moveParentId || null,
         detail.object.rowVersion,
       );
+      if (activeUserId !== currentIdentity.current) return;
       setDetail(updated);
       setStatusBanner(`Moved ${updated.object.objectKey} under ${updated.object.parentObjectKey ?? 'ROOT'}.`);
       await loadObjects();
@@ -300,6 +320,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#catalog-content">{en.skipToCatalog}</a>
       <header className="topbar">
         <div className="brand">
           <h1>{en.appTitle}</h1>
@@ -315,7 +336,16 @@ export default function App() {
             <select
               data-testid="dev-identity-select"
               value={activeUserId}
-              onChange={(e) => setActiveUserId(e.target.value)}
+              onChange={(e) => {
+                ++objectRequest.current;
+                ++detailRequest.current;
+                setRevealSensitive(false);
+                setObjects([]);
+                setDetail(null);
+                setSelectedId(null);
+                currentIdentity.current = e.target.value;
+                setActiveUserId(e.target.value);
+              }}
             >
               {identities.map((id) => (
                 <option key={id.userId} value={id.userId}>
@@ -328,6 +358,7 @@ export default function App() {
           <button
             type="button"
             data-testid="sensitive-toggle"
+            aria-pressed={revealSensitive}
             className={revealSensitive ? 'btn-sensitive-on' : ''}
             onClick={handleToggleSensitive}
           >
@@ -352,6 +383,7 @@ export default function App() {
           ref={searchInputRef}
           type="search"
           data-testid="catalog-search"
+          aria-label={en.searchLabel}
           placeholder={en.searchPlaceholder}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -431,12 +463,21 @@ export default function App() {
             </label>
             <label>
               Object Type
-              <select value={newObjType} onChange={(e) => setNewObjType(e.target.value)}>
+              <select value={newObjType} onChange={(e) => {
+                setNewObjType(e.target.value);
+                setNewObjAttributes('');
+              }}>
                 {objectTypes.map((t) => (
                   <option key={t.id} value={t.key}>{t.name}</option>
                 ))}
               </select>
             </label>
+            {objectTypes.find((type) => type.key === newObjType && type.attributeSchemaJson && type.attributeSchemaJson !== '{}') && (
+              <label className="full">
+                {en.objectAttributes}
+                <textarea value={newObjAttributes} onChange={(e) => setNewObjAttributes(e.target.value)} rows={3} />
+              </label>
+            )}
             <label>
               Workspace
               <select value={newObjWs} onChange={(e) => setNewObjWs(e.target.value)}>
@@ -541,7 +582,7 @@ export default function App() {
         </section>
       )}
 
-      <main className="main-grid">
+      <main className="main-grid" id="catalog-content" tabIndex={-1}>
         <section className="panel" aria-label={en.objectsHeading}>
           <div className="panel-header">
             <h2>
@@ -612,6 +653,42 @@ export default function App() {
               </div>
 
               <p className="muted">{detail.description}</p>
+
+              {editableWorkspaces.length > 0 && (
+                <details className="section-block" key={detail.object.id}>
+                  <summary>{en.cloneHeading}</summary>
+                  <p className="muted">{en.cloneDescription}</p>
+                  <form className="form-grid" onSubmit={async (event) => {
+                    event.preventDefault();
+                    const form = new FormData(event.currentTarget);
+                    try {
+                      const clone = await catalogApi.cloneObject(activeUserId, detail.object.id, {
+                        objectKey: String(form.get('objectKey')),
+                        title: String(form.get('title')),
+                        workspaceId: String(form.get('workspaceId')),
+                      });
+                      if (activeUserId !== currentIdentity.current) return;
+                      setErrorBanner(null);
+                      setStatusBanner(`${en.cloneCreated} ${clone.object.objectKey}`);
+                      setSelectedId(clone.object.id);
+                      await loadObjects();
+                    } catch (err) {
+                      setErrorBanner(err instanceof Error ? err.message : String(err));
+                    }
+                  }}>
+                    <label>{en.cloneKey}<input name="objectKey" maxLength={64} required /></label>
+                    <label>{en.cloneTitle}<input name="title" maxLength={200} required /></label>
+                    <label>{en.cloneWorkspace}
+                      <select name="workspaceId" required>
+                        {editableWorkspaces.map((workspace) => (
+                          <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <button type="submit">{en.cloneHeading}</button>
+                  </form>
+                </details>
+              )}
 
               <div className="kv-grid">
                 <div className="kv-item">

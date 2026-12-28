@@ -21,6 +21,7 @@ public sealed class ObjectType
     public string Category { get; set; } = "api";
     public string[] AllowedParentTypeKeys { get; set; } = [];
     public int SchemaVersion { get; set; } = 1;
+    public string AttributeSchemaJson { get; set; } = "{}";
     public bool IsActive { get; set; } = true;
 }
 

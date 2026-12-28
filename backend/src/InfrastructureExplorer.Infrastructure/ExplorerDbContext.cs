@@ -34,6 +34,7 @@ public sealed class ExplorerDbContext(DbContextOptions<ExplorerDbContext> option
             entity.Property(x => x.Name).HasMaxLength(120).IsRequired();
             entity.Property(x => x.Category).HasMaxLength(32).IsRequired();
             entity.Property(x => x.AllowedParentTypeKeys).HasColumnType("text[]");
+            entity.Property(x => x.AttributeSchemaJson).HasColumnType("jsonb");
             entity.HasIndex(x => x.Key).IsUnique();
         });
 
