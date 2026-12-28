@@ -6,6 +6,7 @@ Internal bank infrastructure catalog, architecture knowledge platform, and inter
 
 - `AGENTS.md` — Mandatory repository instructions, product invariants, named orchestrator/specialist role routing, milestone stop gates, and safety/validation rules.
 - `.agents/skills/<skill-name>/SKILL.md` — 12 reusable repository skills (`project-lead`, `business-analysis`, `solution-architecture`, `graph-data-model`, `backend-api`, `frontend-graph-ux`, `integrations`, `live-status`, `security-review`, `qa-review`, `devops-release`, `documentation-localization`).
+- `docs/CODEX_SKILL_PACK.md` — Optional Codex tooling: two opt-in project skills and a security-first rollout guide for external plugins and CLIs.
 - `docs/PROJECT_BRIEF.md` — Product scope, repository audit, data-source separation, Antigravity custom-agent verification, and open decisions.
 - `docs/MILESTONES.md` — Reconciled `M0`–`M8` delivery plan separating the initial usable release from optional Jira Assets/debt (`M6`) and Live Status (`M7`) integrations.
 
