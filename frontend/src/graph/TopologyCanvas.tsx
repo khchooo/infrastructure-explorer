@@ -50,6 +50,9 @@ export interface GraphNodeInput {
   liveStatusLabel?: string;
   liveStatusStale?: boolean;
   liveStatusTooltip?: string;
+  simState?: string;
+  simStateLabel?: string;
+  simTooltip?: string;
 }
 
 export interface GraphEdgeInput {
@@ -283,6 +286,9 @@ export const TopologyCanvas = forwardRef<GraphViewportHandle, TopologyCanvasProp
         liveStatusLabel: n.liveStatusLabel,
         liveStatusStale: n.liveStatusStale,
         liveStatusTooltip: n.liveStatusTooltip,
+        simState: n.simState,
+        simStateLabel: n.simStateLabel,
+        simTooltip: n.simTooltip,
         findState: !hasFind ? 'none' : matchedSet.has(n.id) ? 'match' : 'dimmed',
         theme,
       },

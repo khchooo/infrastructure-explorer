@@ -8,6 +8,7 @@ import type {
   CreateApiContractPayload,
   CreateObjectPayload,
   CreateRelationshipPayload,
+  DependencyRuleDto,
   DevIdentitySummary,
   EnterpriseDomainMapDto,
   EnterpriseMapResponseDto,
@@ -25,6 +26,9 @@ import type {
   ObjectLiveStatusDto,
   ObjectTypeDto,
   PortfolioOverviewDto,
+  PresentationDeckDto,
+  PresentationPlaybackDto,
+  PresentationSlideDto,
   RelationshipDto,
   RelationshipTypeDto,
   ReuseGrantDto,
@@ -32,6 +36,8 @@ import type {
   ScopedObjectDetailDto,
   SecurityPostureDto,
   SensitiveRevealStatusDto,
+  SimulationEvaluationResponseDto,
+  SimulationScenarioDto,
   WorkspaceDto,
 } from './types';
 
@@ -417,4 +423,105 @@ export const adminSecurityApi = {
       method: 'POST',
       body: JSON.stringify({ workspaceId: workspaceId ?? null, includeSensitive: false }),
     }),
+};
+
+export const simulationApi = {
+  listRules: (userId: string, objectId?: string) => {
+    const suffix = objectId ? `?objectId=${encodeURIComponent(objectId)}` : '';
+    return request<DependencyRuleDto[]>(`/api/v1/dependency-rules${suffix}`, userId);
+  },
+
+  createRule: (
+    userId: string,
+    body: {
+      dependentObjectId: string;
+      groupName: string;
+      isOptional: boolean;
+      quorumMode: 'ALL' | 'ANY' | 'K_OF_N';
+      quorumK: number;
+      providerObjectIds: string[];
+      description?: string;
+      ownerTeam?: string;
+    },
+  ) =>
+    request<DependencyRuleDto>('/api/v1/dependency-rules', userId, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  deleteRule: (userId: string, ruleId: string) =>
+    request<boolean>(`/api/v1/dependency-rules/${ruleId}`, userId, {
+      method: 'DELETE',
+    }),
+
+  evaluate: (
+    userId: string,
+    body: {
+      failedObjectIds?: string[];
+      unknownObjectIds?: string[];
+      diagramId?: string | null;
+      releaseId?: string | null;
+      workspaceId?: string | null;
+    },
+  ) =>
+    request<SimulationEvaluationResponseDto>('/api/v1/simulations/evaluate', userId, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  listScenarios: (userId: string) => request<SimulationScenarioDto[]>('/api/v1/scenarios', userId),
+
+  createScenario: (
+    userId: string,
+    body: {
+      workspaceId: string;
+      name: string;
+      description?: string;
+      diagramId?: string | null;
+      pinnedReleaseId?: string | null;
+      failedObjectIds?: string[];
+      unknownObjectIds?: string[];
+      assumptionsNotes?: string;
+    },
+  ) =>
+    request<SimulationScenarioDto>('/api/v1/scenarios', userId, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  deleteScenario: (userId: string, scenarioId: string) =>
+    request<boolean>(`/api/v1/scenarios/${scenarioId}`, userId, {
+      method: 'DELETE',
+    }),
+
+  listPresentations: (userId: string) => request<PresentationDeckDto[]>('/api/v1/presentations', userId),
+
+  createPresentation: (
+    userId: string,
+    body: { workspaceId: string; title: string; description?: string; isPublished?: boolean },
+  ) =>
+    request<PresentationDeckDto>('/api/v1/presentations', userId, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  addSlide: (
+    userId: string,
+    presentationId: string,
+    body: {
+      title: string;
+      speakerNotes?: string;
+      diagramId: string;
+      pinnedReleaseId: string;
+      scenarioId?: string | null;
+      highlightObjectId?: string | null;
+    },
+  ) =>
+    request<PresentationSlideDto>(`/api/v1/presentations/${presentationId}/slides`, userId, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getPlayback: (userId: string, presentationId: string) =>
+    request<PresentationPlaybackDto>(`/api/v1/presentations/${presentationId}/playback`, userId),
 };

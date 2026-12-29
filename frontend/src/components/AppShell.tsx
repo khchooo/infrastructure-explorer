@@ -129,9 +129,9 @@ export function AppShell({
               <div className="ash-nav-group-items">
                 {navLink('/tech-debt', s.navTechDebt)}
                 {navLink('/live-status', messages.liveStatus.navLabel)}
+                {navLink('/simulator', s.navSimulator)}
                 {navLink('/roadmap?module=bia', s.navBia, 'OQ-19')}
                 {navLink('/roadmap?module=as-is-to-be', s.navAsIsToBe, 'OQ-18')}
-                {navLink('/roadmap?module=simulator', s.navSimulator, 'M9')}
               </div>
             </details>
 
@@ -147,7 +147,7 @@ export function AppShell({
                   <span>{s.navGlobalSearch}</span>
                   <span className="ash-kbd">Ctrl K</span>
                 </button>
-                {navLink('/roadmap?module=docs', s.navDocumentation, 'M6')}
+                {navLink('/roadmap?module=docs', s.navDocumentation, 'OQ-15')}
               </div>
             </details>
 
@@ -156,7 +156,7 @@ export function AppShell({
               <div className="ash-nav-group-items">
                 {navLink('/admin-settings', s.navSettings)}
                 {navLink('/admin-audit', s.navAuditLog)}
-                {navLink('/roadmap?module=presentations', s.navPresentation, 'M9')}
+                {navLink('/presentations', s.navPresentation)}
               </div>
             </details>
           </nav>

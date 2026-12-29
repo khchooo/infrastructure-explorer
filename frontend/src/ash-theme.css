@@ -1121,3 +1121,29 @@ a.btn-primary:hover {
   color: var(--muted);
   border: 1px solid var(--line);
 }
+
+.ash-sim-directlyfailed,
+.ash-sim-unavailable {
+  background: var(--red-bg);
+  color: var(--red);
+  border: 1px dashed var(--red);
+}
+
+.ash-sim-redundancydegraded,
+.ash-sim-optionaldegraded {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px dashed var(--amber);
+}
+
+.ash-sim-unknown {
+  background: var(--panel2);
+  color: var(--purple, var(--amber));
+  border: 1px dashed var(--purple, var(--amber));
+}
+
+.ash-sim-assumedavailable {
+  background: var(--panel2);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}

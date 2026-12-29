@@ -527,7 +527,8 @@
 }
 
 .ash-debt-pill,
-.ash-live-pill {
+.ash-live-pill,
+.ash-sim-pill {
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
@@ -536,4 +537,19 @@
   font-weight: 700;
   letter-spacing: 0.01em;
   line-height: 1.35;
+  white-space: nowrap;
+}
+
+.ash-topo-node.is-sim-failed {
+  border-style: dashed;
+  border-width: 2px;
+  border-color: var(--red);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 20%, transparent);
+}
+
+.ash-topo-node.is-sim-degraded {
+  border-style: dashed;
+  border-width: 2px;
+  border-color: var(--amber);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--amber) 20%, transparent);
 }

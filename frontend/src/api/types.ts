@@ -887,3 +887,179 @@ export interface SecurityPostureDto {
   activeReuseGrantCount: number;
   openPilotDecisions: string[];
 }
+
+export type SimulatedStateValue =
+  | 'AssumedAvailable'
+  | 'DirectlyFailed'
+  | 'Unavailable'
+  | 'RedundancyDegraded'
+  | 'OptionalDegraded'
+  | 'Unknown';
+
+export interface DependencyRuleProviderRefDto {
+  objectId: string;
+  objectKey: string;
+  title: string;
+  category: string;
+}
+
+export interface DependencyRuleDto {
+  id: string;
+  workspaceId: string;
+  workspaceKey: string;
+  dependentObjectId: string;
+  dependentObjectKey: string;
+  dependentObjectTitle: string;
+  groupName: string;
+  isOptional: boolean;
+  quorumMode: 'ALL' | 'ANY' | 'K_OF_N' | string;
+  quorumK: number;
+  providers: DependencyRuleProviderRefDto[];
+  hasRestrictedProviders: boolean;
+  description: string;
+  ownerTeam: string;
+  version: number;
+  createdBy: string;
+  updatedAtUtc: string;
+  canEdit: boolean;
+}
+
+export interface RuleEvaluationEvidenceDto {
+  ruleId: string;
+  groupName: string;
+  isOptional: boolean;
+  quorumLabel: string;
+  requiredCount: number;
+  availableCount: number;
+  failedOrUnavailableCount: number;
+  unknownCount: number;
+  outcome: string;
+  reason: string;
+}
+
+export interface SimulatedObjectResultDto {
+  objectId: string;
+  objectKey: string;
+  title: string;
+  category: string;
+  workspaceKey: string;
+  state: SimulatedStateValue | string;
+  isAssumedBaseline: boolean;
+  reasons: string[];
+  evidence: RuleEvaluationEvidenceDto[];
+}
+
+export interface SimulationSummaryDto {
+  assumedAvailableCount: number;
+  directlyFailedCount: number;
+  unavailableCount: number;
+  redundancyDegradedCount: number;
+  optionalDegradedCount: number;
+  unknownCount: number;
+}
+
+export interface SimulationEvaluationResponseDto {
+  mode: string;
+  isolatedFromRealSystems: boolean;
+  mutatesCanonicalState: boolean;
+  assumptionsNotice: string;
+  evaluatedAtUtc: string;
+  diagramId: string | null;
+  releaseId: string | null;
+  summary: SimulationSummaryDto;
+  results: SimulatedObjectResultDto[];
+}
+
+export interface SimulationScenarioDto {
+  id: string;
+  workspaceId: string;
+  workspaceKey: string;
+  name: string;
+  description: string;
+  diagramId: string | null;
+  diagramTitle: string | null;
+  pinnedReleaseId: string | null;
+  pinnedReleaseVersion: number | null;
+  failedObjectIds: string[];
+  unknownObjectIds: string[];
+  assumptionsNotes: string;
+  createdBy: string;
+  updatedAtUtc: string;
+  canDelete: boolean;
+}
+
+export interface PresentationSlideDto {
+  id: string;
+  slideOrder: number;
+  title: string;
+  speakerNotes: string;
+  diagramId: string;
+  diagramTitle: string;
+  pinnedReleaseId: string;
+  pinnedReleaseVersion: number;
+  pinnedPublishedAtUtc: string;
+  scenarioId: string | null;
+  scenarioName: string | null;
+  highlightObjectId: string | null;
+}
+
+export interface PresentationDeckDto {
+  id: string;
+  workspaceId: string;
+  workspaceKey: string;
+  title: string;
+  description: string;
+  isPublished: boolean;
+  createdBy: string;
+  updatedAtUtc: string;
+  canEdit: boolean;
+  slides: PresentationSlideDto[];
+}
+
+export interface PinnedDiagramGraphNodeDto {
+  objectId: string;
+  x: number;
+  y: number;
+  key: string;
+  title: string;
+  category: string;
+}
+
+export interface PinnedDiagramGraphEdgeDto {
+  relationshipId: string;
+  sourceId: string;
+  targetId: string;
+  type: string;
+  category: string;
+  style: 'solid' | 'dashed' | 'animated';
+  protocol?: string | null;
+  channelOrPort?: string | null;
+}
+
+export interface PinnedDiagramVersionDto {
+  version: number;
+  releaseId: string | null;
+  state: string;
+  canApprove: boolean;
+  graph: {
+    nodes: PinnedDiagramGraphNodeDto[];
+    edges: PinnedDiagramGraphEdgeDto[];
+    zones?: BuilderZoneDto[];
+  };
+}
+
+export interface PresentationSlidePlaybackDto {
+  slide: PresentationSlideDto;
+  sensitiveModeForcedOff: boolean;
+  pinnedReleaseGraph: PinnedDiagramVersionDto | null;
+  simulationOverlay: SimulationEvaluationResponseDto | null;
+}
+
+export interface PresentationPlaybackDto {
+  presentationId: string;
+  title: string;
+  description: string;
+  workspaceKey: string;
+  sensitiveModeForcedOff: boolean;
+  slides: PresentationSlidePlaybackDto[];
+}
