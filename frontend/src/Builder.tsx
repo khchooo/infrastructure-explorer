@@ -20,8 +20,7 @@ import type {
   RelationshipTypeDto,
   WorkspaceDto,
 } from './api/types';
-import { builderText as t } from './i18n/builder';
-import { enterpriseMapText } from './i18n/enterpriseMap';
+import { LocaleSwitcher, useLocale } from './i18n/locales';
 import '@xyflow/react/dist/style.css';
 import './builder.css';
 
@@ -63,6 +62,10 @@ const colors: Record<string, string> = {
 const empty: Graph = { nodes: [], edges: [] };
 
 export default function Builder() {
+  const { locale, setLocale, messages } = useLocale();
+  const t = messages.builder;
+  const tc = messages.common;
+  const tMap = messages.map;
   const params = useMemo(() => new URLSearchParams(location.search), []);
   const returnTo = params.get('returnTo') ?? '';
   const initialDiagramId = params.get('diagram') ?? '';
@@ -75,7 +78,9 @@ export default function Builder() {
   const [user, setUser] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
-    document.title = `${t.title} — Infrastructure Explorer`;
+    document.title = `${t.title} — ${tc.appTitle}`;
+  }, [t.title, tc.appTitle]);
+  useEffect(() => {
     catalogApi
       .listDevIdentities()
       .then((items) => {
@@ -92,32 +97,36 @@ export default function Builder() {
       </a>
       <header className="topbar">
         <div>
-          <nav className="inline-row" aria-label="Primary">
+          <nav className="inline-row" aria-label={tc.navPrimary}>
             <a href="/">{t.catalog}</a>
-            <a href="/enterprise-map">{enterpriseMapText.title}</a>
+            <a href="/enterprise-map">{tMap.title}</a>
+            <a href="/object-detail">{tc.objectDetail}</a>
             {returnTo && (
               <a
                 href={`/enterprise-map?restore=${encodeURIComponent(returnTo)}`}
                 className="pill"
                 data-testid="back-to-enterprise-map"
               >
-                ← {enterpriseMapText.backToMap}
+                ← {tMap.backToMap}
               </a>
             )}
           </nav>
           <h1>{t.title}</h1>
         </div>
-        <span className="pill">{t.synthetic}</span>
-        <label>
-          {t.identity}{' '}
-          <select value={user} onChange={(event) => setUser(event.target.value)}>
-            {identities.map((item) => (
-              <option key={item.userId} value={item.userId}>
-                {item.displayName}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="topbar-controls">
+          <LocaleSwitcher locale={locale} onChange={setLocale} label={tc.languageLabel} />
+          <span className="pill">{t.synthetic}</span>
+          <label>
+            {t.identity}{' '}
+            <select value={user} onChange={(event) => setUser(event.target.value)}>
+              {identities.map((item) => (
+                <option key={item.userId} value={item.userId}>
+                  {item.displayName}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </header>
       {error && <p role="alert">{error}</p>}
       {user && (
@@ -148,6 +157,8 @@ function BuilderWorkspace({
   initialHighlightNode?: string;
   initialHighlightEdge?: string;
 }) {
+  const { messages } = useLocale();
+  const t = messages.builder;
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
   const [types, setTypes] = useState<ObjectTypeDto[]>([]);
   const [relationshipTypes, setRelationshipTypes] = useState<RelationshipTypeDto[]>([]);
@@ -890,6 +901,13 @@ function BuilderWorkspace({
                     </button>
                   </>
                 )}
+                <a
+                  href={`/object-detail?id=${encodeURIComponent(selected.objectId)}&user=${encodeURIComponent(user)}&from=builder`}
+                  className="pill"
+                  data-testid="builder-open-detail"
+                >
+                  {t.openDetailedView}
+                </a>
                 <button
                   type="button"
                   onClick={() =>

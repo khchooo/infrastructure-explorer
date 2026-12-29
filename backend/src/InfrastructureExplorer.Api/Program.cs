@@ -18,6 +18,7 @@ builder.Services.AddScoped<AuthorizationPolicyService>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<BuilderService>();
 builder.Services.AddScoped<EnterpriseMapService>();
+builder.Services.AddScoped<ObjectDetailApiService>();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
@@ -58,8 +59,9 @@ if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
     if (args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
     {
         await SyntheticSeedData.SeedAsync(db);
+        await SyntheticSeedData.SeedEnterpriseAiAgentReferenceAsync(db);
         await SyntheticSeedData.SeedPublishedWalkthroughDiagramsAsync(db);
-        Console.WriteLine("Synthetic M2-M4 seed data applied idempotently.");
+        Console.WriteLine("Synthetic M2-M5 seed data applied idempotently.");
     }
 
     return;
@@ -108,6 +110,19 @@ diagrams.MapPost("/{id:guid}/{action:regex(^(submit|approve|publish)$)}", async 
 });
 v1.MapGet("/objects/{id:guid}/where-used", async (Guid id, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
     Results.Ok(await builderService.WhereUsedAsync(user.CurrentUser!, id, ct)));
+v1.MapGet("/objects/{id:guid}/scoped-detail", async (Guid id, RequestUserAccessor user, ObjectDetailApiService detailService, CancellationToken ct) =>
+    ToHttpResult(await detailService.GetScopedDetailAsync(user.CurrentUser!, id, ct)));
+
+var apis = v1.MapGroup("/apis");
+apis.MapGet("/", async (string? search, Guid? workspaceId, Guid? objectId, RequestUserAccessor user, ObjectDetailApiService detailService, CancellationToken ct) =>
+    ToHttpResult(await detailService.ListApisAsync(user.CurrentUser!, search, workspaceId, objectId, ct)));
+apis.MapPost("/", async (CreateApiContractRequest request, RequestUserAccessor user, ObjectDetailApiService detailService, CancellationToken ct) =>
+{
+    var res = await detailService.CreateApiContractAsync(user.CurrentUser!, request, ct);
+    return ToHttpResult(res, res.IsSuccess ? $"/api/v1/apis/{res.Value!.Id}" : null);
+});
+apis.MapPost("/{apiId:guid}/consumers", async (Guid apiId, LinkApiConsumerRequest request, RequestUserAccessor user, ObjectDetailApiService detailService, CancellationToken ct) =>
+    ToHttpResult(await detailService.LinkApiConsumerAsync(user.CurrentUser!, apiId, request, ct)));
 
 var enterpriseMap = v1.MapGroup("/enterprise-map");
 enterpriseMap.MapGet("/", async (

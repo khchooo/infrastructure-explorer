@@ -1,0 +1,199 @@
+.odetail h1 {
+  margin: 0;
+}
+
+.odetail-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.odetail-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.odetail label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+  gap: 4px;
+}
+
+.odetail input,
+.odetail select,
+.odetail textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.odetail-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 0.86rem;
+}
+
+.odetail-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.odetail-tab[aria-selected="true"] {
+  background: var(--action);
+  border-color: var(--accent-api);
+  color: #fff;
+}
+
+.odetail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.odetail-canvas {
+  min-height: 460px;
+  height: 56vh;
+  border: 1px solid #3e79be;
+  border-radius: 10px;
+  background: #071020;
+  overflow: hidden;
+  margin-top: 10px;
+}
+
+.odetail .react-flow {
+  --xy-background-color: #071020;
+  --xy-minimap-background-color: #0d1a33;
+  --xy-minimap-mask-background-color: rgba(7, 16, 32, 0.72);
+}
+
+.odetail-node {
+  width: 215px;
+  min-height: 76px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #0f286e;
+  color: #fff;
+  border: 2px solid #7daeff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  overflow-wrap: anywhere;
+}
+
+.odetail .react-flow__node.selected .odetail-node {
+  outline: 2px solid #c9d7eb;
+  outline-offset: 3px;
+}
+
+.odetail-node-title {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.odetail-node-key {
+  display: block;
+  margin-top: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  color: #c9d7eb;
+}
+
+.odetail-node-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 0.68rem;
+}
+
+.odetail-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 215, 235, 0.35);
+  background: rgba(7, 16, 32, 0.55);
+  color: #dbe8ff;
+}
+
+.odetail-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.odetail-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.odetail-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(7, 16, 32, 0.65);
+  display: grid;
+  gap: 6px;
+}
+
+.odetail-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.odetail .obj-key {
+  display: block;
+  margin-top: 2px;
+}
+
+.odetail dl {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.odetail dt {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.odetail dd {
+  margin: 0 0 4px;
+  font-size: 0.88rem;
+  word-break: break-word;
+}
+
+.odetail-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@media (max-width: 960px) {
+  .odetail-grid,
+  .odetail-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .odetail .react-flow__edge-path {
+    animation: none;
+  }
+}

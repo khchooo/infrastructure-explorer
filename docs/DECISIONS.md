@@ -36,7 +36,7 @@ The owner reaffirmed all seven M2 decisions on December 28, 2026 and approved co
 | ID | Status | Topic | Required By |
 | --- | --- | --- | --- |
 | `OQ-07` | **Open** | Canonical source-of-truth boundary & field authority for Jira Assets inventory mapping. | Before `M6` real Jira Assets connector |
-| `OQ-11` | **Open** | Final `EN`/`HY`/`RU` terminology glossary and presentation export formats (PNG/SVG/JSON). | Before `M5` acceptance |
+| `OQ-11` | **Proposed / Open** | Proposed `EN`/`HY`/`RU` UI terminology glossary (`docs/LOCALIZATION_GLOSSARY.md`) delivered in `M5`; confirm final bank terminology and deferred presentation export formats (PNG/SVG/JSON). | Confirm before `M5` acceptance / export work |
 | `OQ-12` | **Open** | Dependency rule ownership, quorum semantics, and hard-cycle policy for isolated failure simulation. | Before `M9` Failure Simulation |
 | `OQ-13` | **Open** | Target monitoring platform API contract, check-mapping authority, and staleness TTL thresholds. | Before `M7` real monitoring connector |
 | `OQ-14` | **Open** | Retirement, access revocation, audit retention, offboarding, and historical redaction policy. | Before `M8` pilot readiness |

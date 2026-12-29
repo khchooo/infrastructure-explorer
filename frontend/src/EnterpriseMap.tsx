@@ -23,7 +23,7 @@ import type {
   RelationshipTypeDto,
   WorkspaceDto,
 } from './api/types';
-import { enterpriseMapText as t } from './i18n/enterpriseMap';
+import { LocaleSwitcher, useLocale } from './i18n/locales';
 import '@xyflow/react/dist/style.css';
 import './enterprise-map.css';
 
@@ -39,6 +39,9 @@ type EnterpriseNodeData = {
   isFocused: boolean;
   upstreamCount: number;
   downstreamCount: number;
+  diagramLabel: string;
+  focusLabel: string;
+  reusedViaGrantLabel: string;
 };
 
 type SavedMapState = {
@@ -57,13 +60,6 @@ type SavedMapState = {
 };
 
 const RETURN_STORAGE_PREFIX = 'ie:map-return:';
-const CATEGORY_LIST = [
-  { key: 'access', label: t.catAccess },
-  { key: 'api', label: t.catApi },
-  { key: 'data', label: t.catData },
-  { key: 'auth', label: t.catAuth },
-  { key: 'events', label: t.catEvents },
-] as const;
 
 const COLORS: Record<string, string> = {
   access: '#7daeff',
@@ -75,19 +71,18 @@ const COLORS: Record<string, string> = {
 
 const EnterpriseNode = memo(function EnterpriseNode({ data }: NodeProps<Node<EnterpriseNodeData>>) {
   const borderColor = COLORS[data.category] ?? '#7daeff';
-  const diagramLabel = data.publishedDiagramCount === 1 ? t.diagramCountSingle : t.diagramsCount;
   return (
     <div className={`emap-node${data.isFocused ? ' emap-node-focused' : ''}`} style={{ borderColor }}>
       <Handle type="target" position={Position.Left} />
       <span className="emap-node-title">{data.title}</span>
       <span className="emap-node-key">{data.objectKey}</span>
       <div className="emap-node-meta">
-        {data.isFocused && <span className="emap-node-badge emap-node-badge-focus">{t.focusBadge}</span>}
+        {data.isFocused && <span className="emap-node-badge emap-node-badge-focus">{data.focusLabel}</span>}
         <span className="emap-node-badge">
-          {data.publishedDiagramCount} {diagramLabel}
+          {data.publishedDiagramCount} {data.diagramLabel}
         </span>
         {data.isReusedViaGrant && (
-          <span className="emap-node-badge emap-node-badge-grant">{t.reusedViaGrant}</span>
+          <span className="emap-node-badge emap-node-badge-grant">{data.reusedViaGrantLabel}</span>
         )}
         <span className="emap-node-badge">
           ↑{data.upstreamCount} · ↓{data.downstreamCount}
@@ -207,6 +202,9 @@ function clearSavedReturnStates() {
 }
 
 export default function EnterpriseMap() {
+  const { locale, setLocale, messages } = useLocale();
+  const t = messages.map;
+  const tc = messages.common;
   const [restored, setRestored] = useState<SavedMapState | null>(() => readRestoredState());
   const urlParams = useMemo(() => new URLSearchParams(location.search), []);
   const [identities, setIdentities] = useState<DevIdentitySummary[]>([]);
@@ -214,7 +212,10 @@ export default function EnterpriseMap() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    document.title = `${t.title} — Infrastructure Explorer`;
+    document.title = `${t.title} — ${tc.appTitle}`;
+  }, [t.title, tc.appTitle]);
+
+  useEffect(() => {
     catalogApi
       .listDevIdentities()
       .then((items) => {
@@ -233,13 +234,15 @@ export default function EnterpriseMap() {
       </a>
       <header className="topbar">
         <div>
-          <nav className="emap-nav" aria-label="Primary">
+          <nav className="emap-nav" aria-label={tc.navPrimary}>
             <a href="/">{t.catalog}</a>
             <a href="/builder">{t.builder}</a>
+            <a href="/object-detail">{tc.objectDetail}</a>
           </nav>
           <h1>{t.title}</h1>
         </div>
         <div className="topbar-controls">
+          <LocaleSwitcher locale={locale} onChange={setLocale} label={tc.languageLabel} />
           <span className="pill">{t.architecturePill}</span>
           <span className="pill pill-warn">{t.synthetic}</span>
           <label>
@@ -289,6 +292,19 @@ function EnterpriseMapWorkspace({
   user: string;
   initialRestore: SavedMapState | null;
 }) {
+  const { messages } = useLocale();
+  const t = messages.map;
+  const categoryList = useMemo(
+    () =>
+      [
+        { key: 'access', label: t.catAccess },
+        { key: 'api', label: t.catApi },
+        { key: 'data', label: t.catData },
+        { key: 'auth', label: t.catAuth },
+        { key: 'events', label: t.catEvents },
+      ] as const,
+    [t.catAccess, t.catApi, t.catData, t.catAuth, t.catEvents],
+  );
   const urlParams = useMemo(() => new URLSearchParams(location.search), []);
   const initialFocus = initialRestore?.focusObjectId ?? urlParams.get('focus') ?? '';
   const initialMode: MapMode = initialRestore?.mode ?? (initialFocus ? 'dependencies' : 'overview');
@@ -475,9 +491,21 @@ function EnterpriseMapWorkspace({
           isFocused: mode === 'dependencies' && n.objectId === focusObjectId,
           upstreamCount: n.upstreamCount,
           downstreamCount: n.downstreamCount,
+          diagramLabel: n.publishedDiagramCount === 1 ? t.diagramCountSingle : t.diagramsCount,
+          focusLabel: t.focusBadge,
+          reusedViaGrantLabel: t.reusedViaGrant,
         },
       })),
-    [mapNodes, positions, mode, focusObjectId],
+    [
+      mapNodes,
+      positions,
+      mode,
+      focusObjectId,
+      t.diagramCountSingle,
+      t.diagramsCount,
+      t.focusBadge,
+      t.reusedViaGrant,
+    ],
   );
 
   const flowNodes: Node<EnterpriseNodeData>[] = useMemo(
@@ -701,6 +729,51 @@ function EnterpriseMapWorkspace({
     ],
   );
 
+  const navigateToObjectDetail = useCallback(
+    (objectId: string) => {
+      const token = crypto.randomUUID().slice(0, 8);
+      const snapshot: SavedMapState = {
+        user,
+        mode,
+        focusObjectId,
+        direction,
+        depth,
+        selectedNodeId,
+        selectedEdgeId,
+        search,
+        workspaceId,
+        categories,
+        relationshipType,
+        viewport: getViewport(),
+      };
+      try {
+        sessionStorage.setItem(`${RETURN_STORAGE_PREFIX}${token}`, JSON.stringify(snapshot));
+      } catch {
+        // Proceed with URL params if sessionStorage is unavailable.
+      }
+      const qs = new URLSearchParams({
+        id: objectId,
+        user,
+        returnMap: token,
+      });
+      location.assign(`/object-detail?${qs.toString()}`);
+    },
+    [
+      user,
+      mode,
+      focusObjectId,
+      direction,
+      depth,
+      selectedNodeId,
+      selectedEdgeId,
+      search,
+      workspaceId,
+      categories,
+      relationshipType,
+      getViewport,
+    ],
+  );
+
   const selectedBranchExpanded = Boolean(
     selectedNode && (branchChildren[selectedNode.objectId]?.length ?? 0) > 0,
   );
@@ -798,7 +871,7 @@ function EnterpriseMapWorkspace({
 
         <div className="emap-toolbar" style={{ marginTop: 10 }}>
           <fieldset className="emap-chips" aria-label={t.categoriesLabel}>
-            {CATEGORY_LIST.map((cat) => (
+            {categoryList.map((cat) => (
               <button
                 key={cat.key}
                 type="button"
@@ -1009,6 +1082,14 @@ function EnterpriseMapWorkspace({
                   onClick={() => openDependencyExplorer(selectedNode.objectId)}
                 >
                   {t.exploreDependencies}
+                </button>
+                <button
+                  type="button"
+                  data-testid="emap-open-detail"
+                  disabled={busy}
+                  onClick={() => navigateToObjectDetail(selectedNode.objectId)}
+                >
+                  {t.openDetailedView}
                 </button>
                 {selectedNode.hasMoreUpstream && (
                   <button
