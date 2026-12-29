@@ -1,7 +1,9 @@
 import type {
+  ApiContractDto,
   ApiErrorPayload,
   CatalogObjectDetail,
   CatalogObjectSummary,
+  CreateApiContractPayload,
   CreateObjectPayload,
   CreateRelationshipPayload,
   DevIdentitySummary,
@@ -11,6 +13,7 @@ import type {
   RelationshipDto,
   RelationshipTypeDto,
   ReuseGrantDto,
+  ScopedObjectDetailDto,
   WorkspaceDto,
 } from './types';
 
@@ -183,4 +186,30 @@ export const enterpriseMapApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request<EnterpriseMapSearchHitDto[]>(`/api/v1/enterprise-map/search${suffix}`, userId);
   },
+};
+
+export const objectDetailApi = {
+  getScopedDetail: (userId: string, objectId: string) =>
+    request<ScopedObjectDetailDto>(`/api/v1/objects/${objectId}/scoped-detail`, userId),
+
+  listApis: (userId: string, params?: { search?: string; workspaceId?: string; objectId?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    if (params?.workspaceId) qs.set('workspaceId', params.workspaceId);
+    if (params?.objectId) qs.set('objectId', params.objectId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<ApiContractDto[]>(`/api/v1/apis${suffix}`, userId);
+  },
+
+  createApi: (userId: string, body: CreateApiContractPayload) =>
+    request<ApiContractDto>('/api/v1/apis', userId, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  linkConsumer: (userId: string, apiId: string, consumerObjectId: string, usagePurpose: string) =>
+    request<ApiContractDto>(`/api/v1/apis/${apiId}/consumers`, userId, {
+      method: 'POST',
+      body: JSON.stringify({ consumerObjectId, usagePurpose }),
+    }),
 };

@@ -8,13 +8,14 @@ import type {
   RelationshipTypeDto,
   WorkspaceDto,
 } from './api/types';
-import { en } from './i18n/en';
-import { builderText } from './i18n/builder';
-import { enterpriseMapText } from './i18n/enterpriseMap';
+import { LocaleSwitcher, useLocale } from './i18n/locales';
 
 const CLASSIFICATION_OPTIONS = ['Internal', 'Restricted', 'HighlyRestricted'] as const;
 
 export default function App() {
+  const { locale, setLocale, messages } = useLocale();
+  const en = messages.catalog;
+  const tc = messages.common;
   const [identities, setIdentities] = useState<DevIdentitySummary[]>([]);
   const [activeUserId, setActiveUserId] = useState<string>('');
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
@@ -340,9 +341,10 @@ export default function App() {
         {en.skipToCatalog}
       </a>
       <header className="topbar">
-        <nav className="inline-row" aria-label="Primary">
-          <a href="/builder">{builderText.title}</a>
-          <a href="/enterprise-map">{enterpriseMapText.title}</a>
+        <nav className="inline-row" aria-label={tc.navPrimary}>
+          <a href="/builder">{messages.builder.title}</a>
+          <a href="/enterprise-map">{messages.map.title}</a>
+          <a href="/object-detail">{tc.objectDetail}</a>
         </nav>
         <div className="brand">
           <h1>{en.appTitle}</h1>
@@ -350,6 +352,7 @@ export default function App() {
         </div>
 
         <div className="topbar-controls">
+          <LocaleSwitcher locale={locale} onChange={setLocale} label={tc.languageLabel} />
           <span className="pill">{en.architectureModePill}</span>
           <span className="pill pill-warn">{en.syntheticBadge}</span>
 
@@ -720,7 +723,16 @@ export default function App() {
                   <span className="obj-key">{detail.object.objectKey}</span>
                   <h2 style={{ marginTop: 4 }}>{detail.object.title}</h2>
                 </div>
-                <span className="badge">{detail.object.objectTypeName}</span>
+                <div className="inline-row">
+                  <a
+                    href={`/object-detail?id=${encodeURIComponent(detail.object.id)}&user=${encodeURIComponent(activeUserId)}&from=catalog`}
+                    className="pill"
+                    data-testid="catalog-open-detail"
+                  >
+                    {en.openDetailedView}
+                  </a>
+                  <span className="badge">{detail.object.objectTypeName}</span>
+                </div>
               </div>
 
               <p className="muted">{detail.description}</p>

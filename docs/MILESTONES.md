@@ -98,7 +98,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M4 — Enterprise Map, Dependency Explorer, and Relationship Provenance *(Initial Usable Release — Core)*
+### M4 — Enterprise Map, Dependency Explorer, and Relationship Provenance *(Completed in PR #6)*
 - **Goal:** Provide cross-diagram Enterprise Map and object-centered Dependency Explorer views built strictly from published diagram releases, with upstream/downstream filtering, incremental branch expansion, and clickable links back to each relationship's originating published diagram.
 - **Dependencies:** `M3` completed (published diagram releases and typed relationships available).
 - **Deliverables:**

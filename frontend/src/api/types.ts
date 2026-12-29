@@ -234,3 +234,103 @@ export interface EnterpriseMapSearchHitDto {
   workspaceKey: string;
   publishedDiagramCount: number;
 }
+
+export interface AncestorCrumbDto {
+  id: string;
+  objectKey: string;
+  title: string;
+}
+
+export interface ScopedInternalChildDto {
+  id: string;
+  objectKey: string;
+  title: string;
+  objectTypeKey: string;
+  category: string;
+  ownerTeam: string;
+  classification: string;
+  directChildCount: number;
+  providedApiCount: number;
+}
+
+export interface ScopedInternalEdgeDto {
+  relationshipId: string;
+  relationshipKey: string;
+  sourceObjectId: string;
+  targetObjectId: string;
+  relationshipTypeKey: string;
+  relationshipTypeName: string;
+  category: string;
+  protocol: string;
+  channelOrPort: string;
+  criticality: string;
+}
+
+export interface ScopedExternalDependencyDto {
+  relationshipId: string;
+  relationshipKey: string;
+  direction: 'upstream' | 'downstream';
+  counterpartyId: string;
+  counterpartyKey: string;
+  counterpartyTitle: string;
+  counterpartyTypeKey: string;
+  counterpartyCategory: string;
+  relationshipTypeKey: string;
+  relationshipTypeName: string;
+  protocol: string;
+  channelOrPort: string;
+  criticality: string;
+}
+
+export interface ApiConsumerSummaryDto {
+  objectId: string;
+  objectKey: string;
+  title: string;
+  usagePurpose: string;
+}
+
+export interface ApiContractDto {
+  id: string;
+  apiKey: string;
+  name: string;
+  protocol: string;
+  contractVersion: string;
+  endpointPattern: string;
+  authScheme: string;
+  description: string;
+  ownerTeam: string;
+  workspaceId: string;
+  workspaceKey: string;
+  providerObjectId: string;
+  providerObjectKey: string;
+  providerObjectTitle: string;
+  classification: string;
+  consumers: ApiConsumerSummaryDto[];
+}
+
+export interface CreateApiContractPayload {
+  apiKey: string;
+  name: string;
+  protocol: string;
+  contractVersion: string;
+  endpointPattern: string;
+  authScheme: string;
+  description: string;
+  ownerTeam: string;
+  providerObjectId: string;
+  classification: 'Internal' | 'Restricted' | 'HighlyRestricted';
+}
+
+export interface ScopedObjectDetailDto {
+  object: CatalogObjectSummary;
+  description: string;
+  canEdit: boolean;
+  parentChain: AncestorCrumbDto[];
+  internalChildren: ScopedInternalChildDto[];
+  internalEdges: ScopedInternalEdgeDto[];
+  externalUpstream: ScopedExternalDependencyDto[];
+  externalDownstream: ScopedExternalDependencyDto[];
+  providedApis: ApiContractDto[];
+  consumedApis: ApiContractDto[];
+  publishedDiagrams: NodeProvenanceDto[];
+}

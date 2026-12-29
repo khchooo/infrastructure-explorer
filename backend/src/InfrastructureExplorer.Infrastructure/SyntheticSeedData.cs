@@ -59,6 +59,32 @@ public static class SyntheticSeedData
     public static readonly Guid RelPaymentsV1Id = Guid.Parse("66666666-6666-6666-6666-666666666603");
     public static readonly Guid RelCoreLedgerV1Id = Guid.Parse("66666666-6666-6666-6666-666666666604");
 
+    // Enterprise AI Agent Reference Product Objects (M5)
+    public static readonly Guid ObjGwAiApiId = Guid.Parse("22222222-2222-2222-2222-222222222211");
+    public static readonly Guid ObjSvcAiGuardrailId = Guid.Parse("22222222-2222-2222-2222-222222222212");
+    public static readonly Guid ObjDbAiVectorIndexId = Guid.Parse("22222222-2222-2222-2222-222222222213");
+    public static readonly Guid ObjSvcAiModelGwId = Guid.Parse("22222222-2222-2222-2222-222222222214");
+    public static readonly Guid ObjDbAiAuditStoreId = Guid.Parse("22222222-2222-2222-2222-222222222215");
+    public static readonly Guid ObjSvcAiToolRouterId = Guid.Parse("22222222-2222-2222-2222-222222222216");
+    public static readonly Guid ObjSvcAiPromptBuilderId = Guid.Parse("22222222-2222-2222-2222-222222222217");
+
+    // Enterprise AI Agent Internal & External Relationships (M5)
+    public static readonly Guid RelAiGwOrchId = Guid.Parse("44444444-4444-4444-4444-444444444411");
+    public static readonly Guid RelAiOrchGuardId = Guid.Parse("44444444-4444-4444-4444-444444444412");
+    public static readonly Guid RelAiOrchVectorId = Guid.Parse("44444444-4444-4444-4444-444444444413");
+    public static readonly Guid RelAiOrchModelId = Guid.Parse("44444444-4444-4444-4444-444444444414");
+    public static readonly Guid RelAiGuardAuditId = Guid.Parse("44444444-4444-4444-4444-444444444415");
+    public static readonly Guid RelAiToolPromptId = Guid.Parse("44444444-4444-4444-4444-444444444416");
+    public static readonly Guid RelBankingAiChatId = Guid.Parse("44444444-4444-4444-4444-444444444417");
+
+    // API Catalog Contracts (M5)
+    public static readonly Guid ApiAiAssistantId = Guid.Parse("77777777-7777-7777-7777-777777777701");
+    public static readonly Guid ApiAiOrchestrateId = Guid.Parse("77777777-7777-7777-7777-777777777702");
+    public static readonly Guid ApiAiGuardrailCheckId = Guid.Parse("77777777-7777-7777-7777-777777777703");
+    public static readonly Guid ApiAiModelInferId = Guid.Parse("77777777-7777-7777-7777-777777777704");
+    public static readonly Guid ApiAiAuditIngestId = Guid.Parse("77777777-7777-7777-7777-777777777705");
+    public static readonly Guid ApiOidcTokenId = Guid.Parse("77777777-7777-7777-7777-777777777706");
+
     private static readonly DateTime SeedTimestamp = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
 
     public static async Task SeedAsync(ExplorerDbContext db, CancellationToken ct = default)
@@ -74,6 +100,337 @@ public static class SyntheticSeedData
         await UpsertReuseGrantsAsync(db, ct);
         await UpsertRelationshipsAsync(db, ct);
         await db.SaveChangesAsync(ct);
+    }
+
+    public static async Task SeedEnterpriseAiAgentReferenceAsync(ExplorerDbContext db, CancellationToken ct = default)
+    {
+        var aiObjects = new[]
+        {
+            new CatalogObject
+            {
+                Id = ObjGwAiApiId,
+                ObjectKey = "GW-AI-API",
+                ObjectTypeId = TypeGatewayId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = ObjAppAiAgentId,
+                Title = "AI Agent API Gateway",
+                Description = "Synthetic TLS/OIDC ingress gateway handling internal employee assistant requests.",
+                OwnerTeam = "AI Platform Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"referenceProduct\":\"Enterprise AI Agent\",\"layer\":\"Ingress\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjSvcAiGuardrailId,
+                ObjectKey = "SVC-AI-GUARDRAIL",
+                ObjectTypeId = TypeServiceId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = ObjAppAiAgentId,
+                Title = "Policy & PII Guardrail Service",
+                Description = "Synthetic policy enforcement service validating prompt safety, classification rules, and redaction.",
+                OwnerTeam = "AI Governance & Security",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"referenceProduct\":\"Enterprise AI Agent\",\"layer\":\"Policy\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjDbAiVectorIndexId,
+                ObjectKey = "DB-AI-VECTOR-INDEX",
+                ObjectTypeId = TypeDatabaseId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = ObjAppAiAgentId,
+                Title = "Enterprise Knowledge Vector Index",
+                Description = "Synthetic pgvector knowledge index storing approved internal policy and architecture embeddings.",
+                OwnerTeam = "AI Platform Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"referenceProduct\":\"Enterprise AI Agent\",\"engine\":\"PostgreSQL pgvector\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjSvcAiModelGwId,
+                ObjectKey = "SVC-AI-MODEL-GW",
+                ObjectTypeId = TypeServiceId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = ObjAppAiAgentId,
+                Title = "Synthetic Model Gateway",
+                Description = "Synthetic inference router enforcing model allowlists, quotas, and zero external data retention.",
+                OwnerTeam = "AI Platform Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"referenceProduct\":\"Enterprise AI Agent\",\"layer\":\"Inference\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjDbAiAuditStoreId,
+                ObjectKey = "DB-AI-AUDIT-STORE",
+                ObjectTypeId = TypeDatabaseId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = ObjAppAiAgentId,
+                Title = "AI Interaction Audit Store",
+                Description = "Synthetic restricted append-only audit store recording redacted prompt, guardrail, and tool outcomes.",
+                OwnerTeam = "AI Governance & Security",
+                Environment = "Synthetic",
+                Classification = DataClassification.Restricted,
+                Lifecycle = RecordLifecycle.Active,
+                SensitiveEndpoint = "ai-audit-db.internal.bambuchabank.example:5432",
+                SensitiveNotes = "Synthetic restricted note: immutable audit partition AI-AUD-01.",
+                AttributesJson = "{\"referenceProduct\":\"Enterprise AI Agent\",\"retention\":\"7y-synthetic\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjSvcAiToolRouterId,
+                ObjectKey = "SVC-AI-TOOL-ROUTER",
+                ObjectTypeId = TypeServiceId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = ObjSvcAiOrchestratorId,
+                Title = "Tool Execution Router",
+                Description = "Direct internal sub-service of AI Agent Orchestrator dispatching authorized read-only tool calls.",
+                OwnerTeam = "AI Platform Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"referenceProduct\":\"Enterprise AI Agent\",\"nestedLevel\":2,\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjSvcAiPromptBuilderId,
+                ObjectKey = "SVC-AI-PROMPT-BUILDER",
+                ObjectTypeId = TypeServiceId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = ObjSvcAiOrchestratorId,
+                Title = "Prompt Context Assembler",
+                Description = "Direct internal sub-service of AI Agent Orchestrator assembling authorized context windows.",
+                OwnerTeam = "AI Platform Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"referenceProduct\":\"Enterprise AI Agent\",\"nestedLevel\":2,\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+        };
+
+        var existingObjIds = await db.CatalogObjects.Select(x => x.Id).ToHashSetAsync(ct);
+        foreach (var item in aiObjects)
+        {
+            if (!existingObjIds.Contains(item.Id))
+            {
+                db.CatalogObjects.Add(item);
+            }
+        }
+        await db.SaveChangesAsync(ct);
+
+        var aiRels = new[]
+        {
+            new CatalogRelationship
+            {
+                Id = RelAiGwOrchId,
+                RelationshipKey = "REL-AI-001",
+                SourceObjectId = ObjGwAiApiId,
+                TargetObjectId = ObjSvcAiOrchestratorId,
+                RelationshipTypeId = RelTypeCallsApiId,
+                WorkspaceId = WsCoreId,
+                Protocol = "gRPC",
+                ChannelOrPort = "9090",
+                Purpose = "Forward authenticated assistant requests to orchestrator.",
+                Criticality = "High",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelAiOrchGuardId,
+                RelationshipKey = "REL-AI-002",
+                SourceObjectId = ObjSvcAiOrchestratorId,
+                TargetObjectId = ObjSvcAiGuardrailId,
+                RelationshipTypeId = RelTypeCallsApiId,
+                WorkspaceId = WsCoreId,
+                Protocol = "REST-HTTPS",
+                ChannelOrPort = "8443",
+                Purpose = "Evaluate prompt and response against synthetic banking guardrails.",
+                Criticality = "Critical",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelAiOrchVectorId,
+                RelationshipKey = "REL-AI-003",
+                SourceObjectId = ObjSvcAiOrchestratorId,
+                TargetObjectId = ObjDbAiVectorIndexId,
+                RelationshipTypeId = RelTypeReadsWritesId,
+                WorkspaceId = WsCoreId,
+                Protocol = "PostgreSQL-TLS",
+                ChannelOrPort = "5432",
+                Purpose = "Retrieve authorized internal knowledge embeddings.",
+                Criticality = "High",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelAiOrchModelId,
+                RelationshipKey = "REL-AI-004",
+                SourceObjectId = ObjSvcAiOrchestratorId,
+                TargetObjectId = ObjSvcAiModelGwId,
+                RelationshipTypeId = RelTypeCallsApiId,
+                WorkspaceId = WsCoreId,
+                Protocol = "REST-HTTPS",
+                ChannelOrPort = "8443",
+                Purpose = "Invoke synthetic model inference gateway.",
+                Criticality = "High",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelAiGuardAuditId,
+                RelationshipKey = "REL-AI-005",
+                SourceObjectId = ObjSvcAiGuardrailId,
+                TargetObjectId = ObjDbAiAuditStoreId,
+                RelationshipTypeId = RelTypeReadsWritesId,
+                WorkspaceId = WsCoreId,
+                Protocol = "PostgreSQL-TLS",
+                ChannelOrPort = "5432",
+                Purpose = "Persist restricted guardrail decision audit trail.",
+                Criticality = "Critical",
+                Classification = DataClassification.Restricted,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelAiToolPromptId,
+                RelationshipKey = "REL-AI-006",
+                SourceObjectId = ObjSvcAiToolRouterId,
+                TargetObjectId = ObjSvcAiPromptBuilderId,
+                RelationshipTypeId = RelTypeCallsApiId,
+                WorkspaceId = WsCoreId,
+                Protocol = "gRPC",
+                ChannelOrPort = "9091",
+                Purpose = "Supply tool output snippets into prompt context assembler.",
+                Criticality = "Standard",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelBankingAiChatId,
+                RelationshipKey = "REL-AI-007",
+                SourceObjectId = ObjAppDigitalBankingId,
+                TargetObjectId = ObjAppAiAgentId,
+                RelationshipTypeId = RelTypeCallsApiId,
+                WorkspaceId = WsCoreId,
+                Protocol = "REST-HTTPS",
+                ChannelOrPort = "443",
+                Purpose = "External cross-system assistant integration from Digital Banking.",
+                Criticality = "Standard",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+        };
+
+        var existingRelIds = await db.CatalogRelationships.Select(x => x.Id).ToHashSetAsync(ct);
+        foreach (var rel in aiRels)
+        {
+            if (!existingRelIds.Contains(rel.Id))
+            {
+                db.CatalogRelationships.Add(rel);
+            }
+        }
+        await db.SaveChangesAsync(ct);
+
+        var apis = new (Guid Id, string Key, string Name, string Protocol, string Version, string Endpoint, string Auth, string Desc, string Owner, Guid WorkspaceId, Guid ProviderId, string Classification)[]
+        {
+            (ApiAiAssistantId, "API-AI-ASSISTANT", "Enterprise AI Assistant API", "REST-HTTPS", "v1.2", "/api/v1/ai-assistant/chat", "OAuth2-OIDC", "Interactive assistant chat and knowledge lookup contract exposed by Enterprise AI Agent Gateway.", "AI Platform Team", WsCoreId, ObjAppAiAgentId, "Internal"),
+            (ApiAiOrchestrateId, "API-AI-ORCHESTRATE", "AI Orchestrator Execution API", "gRPC", "v1.0", "/bambucha.ai.v1.Orchestrator/Execute", "mTLS", "Internal gRPC contract coordinating tool calls, vector retrieval, and guardrail checks.", "AI Platform Team", WsCoreId, ObjSvcAiOrchestratorId, "Internal"),
+            (ApiAiGuardrailCheckId, "API-AI-GUARDRAIL-CHECK", "Policy & PII Guardrail Evaluation API", "REST-HTTPS", "v1.0", "/v1/policy/evaluate", "mTLS", "Evaluates prompt/output payloads against synthetic banking policy and redaction rules.", "AI Governance & Security", WsCoreId, ObjSvcAiGuardrailId, "Internal"),
+            (ApiAiModelInferId, "API-AI-MODEL-INFER", "Synthetic Model Inference API", "REST-HTTPS", "v2.0", "/v2/models/synthetic-infer", "Service-JWT", "Stateless synthetic model inference contract with allowlisted model IDs.", "AI Platform Team", WsCoreId, ObjSvcAiModelGwId, "Internal"),
+            (ApiAiAuditIngestId, "API-AI-AUDIT-INGEST", "AI Audit Trail Ingest Contract", "PostgreSQL-TLS", "v1.0", "/internal/audit/ai-events", "mTLS", "Restricted append-only contract for guardrail and prompt audit events.", "AI Governance & Security", WsCoreId, ObjDbAiAuditStoreId, "Restricted"),
+            (ApiOidcTokenId, "API-OIDC-TOKEN", "OIDC Token Introspection & Issuance API", "OIDC-HTTPS", "v1.0", "/oauth2/introspect", "mTLS", "Shared Bambuchabank identity token issuance and validation contract.", "Identity Platform Team", WsCoreId, ObjSvcAuthTokenId, "Internal"),
+        };
+
+        foreach (var api in apis)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO api_contracts (
+                    id, api_key, name, protocol, contract_version, endpoint_pattern, auth_scheme,
+                    description, owner_team, workspace_id, provider_object_id, classification, lifecycle,
+                    created_at_utc, updated_at_utc)
+                VALUES (
+                    {api.Id}, {api.Key}, {api.Name}, {api.Protocol}, {api.Version}, {api.Endpoint}, {api.Auth},
+                    {api.Desc}, {api.Owner}, {api.WorkspaceId}, {api.ProviderId}, {api.Classification}, 'Active',
+                    {SeedTimestamp}, {SeedTimestamp})
+                ON CONFLICT (id) DO NOTHING
+                """, ct);
+        }
+
+        var consumers = new (Guid ApiId, Guid ConsumerId, string Purpose)[]
+        {
+            (ApiAiAssistantId, ObjAppDigitalBankingId, "Customer-service advisor assistance inside Digital Banking"),
+            (ApiAiOrchestrateId, ObjGwAiApiId, "Ingress request dispatch to orchestrator"),
+            (ApiAiGuardrailCheckId, ObjSvcAiOrchestratorId, "Pre- and post-inference policy validation"),
+            (ApiAiModelInferId, ObjSvcAiOrchestratorId, "Synthetic LLM completion invocation"),
+            (ApiAiAuditIngestId, ObjSvcAiGuardrailId, "Append redacted guardrail decision records"),
+            (ApiOidcTokenId, ObjAppAiAgentId, "Validate caller OIDC tokens at AI Agent Gateway"),
+            (ApiOidcTokenId, ObjAppDigitalBankingId, "Session and channel token introspection"),
+            (ApiOidcTokenId, ObjAppPaymentSwitchId, "Cross-workspace token validation via GRANT-001"),
+        };
+
+        foreach (var c in consumers)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO api_contract_consumers (api_contract_id, consumer_object_id, usage_purpose, created_at_utc)
+                VALUES ({c.ApiId}, {c.ConsumerId}, {c.Purpose}, {SeedTimestamp})
+                ON CONFLICT (api_contract_id, consumer_object_id) DO NOTHING
+                """, ct);
+        }
     }
 
     public static async Task SeedPublishedWalkthroughDiagramsAsync(ExplorerDbContext db, CancellationToken ct = default)

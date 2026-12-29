@@ -1,8 +1,8 @@
 # Infrastructure Explorer
 
-Internal bank infrastructure catalog, architecture knowledge platform, and interactive architecture map. Currently implementing **`M2` (Object Catalog & Graph Foundation)** on **React + TypeScript (Vite)**, **ASP.NET Core (.NET 10 LTS)**, and **PostgreSQL 16+**.
+Internal bank infrastructure catalog, architecture knowledge platform, and interactive architecture map (**`M2`–`M5` Core Architecture Platform**: Object Catalog, Architecture Builder, Enterprise Map & Dependency Explorer, Scoped Object Detail, API Catalog, `EN`/`HY`/`RU` UI, and synthetic Enterprise AI Agent reference product) on **React + TypeScript (Vite)**, **ASP.NET Core (.NET 10 LTS)**, and **PostgreSQL 16+**.
 
-## Quick Start (M2 Local / Remote Development)
+## Quick Start (Local / Remote Development)
 
 All fixtures and identities are **100% synthetic** (`Bambuchabank`). Synthetic Dev Auth is strictly refused outside `ASPNETCORE_ENVIRONMENT=Development`.
 
@@ -65,10 +65,18 @@ Open **Architecture Builder** from the catalog or visit `/builder` on the same l
 
 Open **Enterprise Map** from the catalog or visit `/enterprise-map` to explore the unified architecture graph built strictly from authorized active published releases (unpublished drafts are excluded). Press `Ctrl+K` to search published objects, filter by workspace, category, or relationship type, and select any canonical object to launch **Dependency Explorer** with `Both`, `Upstream (Dependents)`, or `Downstream (Dependencies)` bounded traversal (`1`–`4` hops) plus incremental branch expand/collapse. Click any object or relationship provenance link to open its exact immutable published release in `/builder` and return via **Back to Enterprise Map** with navigation and canvas state restored.
 
+## Scoped Object Detail, API Catalog, EN/HY/RU Localization & Enterprise AI Agent
+
+Open **Detailed View** from the catalog, Architecture Builder, Enterprise Map, or directly at `/object-detail`:
+- **Scoped internal view (`AC-005`, `BR-006`):** The **Internal Services** React Flow canvas renders only authorized direct containment children of the selected canonical object and edges between those direct children—never peers, parents, grandchildren, or external systems. Select any child with sub-services (such as `SVC-AI-ORCHESTRATOR`) to drill down recursively, and click **Back** to restore the previous object, tab, selection, and viewport.
+- **Separate External Dependencies & API Catalog:** Inspect upstream callers and downstream external dependencies on **External Dependencies**, and provided/consumed API contracts (`GET`/`POST /api/v1/apis`, `POST /api/v1/apis/{apiId}/consumers`) on **APIs Provided & Consumed**.
+- **EN / ՀՅ / РУ Localization (`NFR-13`):** Switch languages live across all four views via the header `EN` | `ՀՅ` | `РУ` control (persisted in `localStorage`). Canonical banking/architecture terms are documented in `docs/LOCALIZATION_GLOSSARY.md`.
+- **Enterprise AI Agent Synthetic Reference Product:** Seeding (`--migrate --seed`) idempotently populates the 100% synthetic `APP-AI-AGENT` product (`GW-AI-API`, `SVC-AI-ORCHESTRATOR` with sub-services `SVC-AI-TOOL-ROUTER` & `SVC-AI-PROMPT-BUILDER`, `SVC-AI-GUARDRAIL`, `DB-AI-VECTOR-INDEX`, `SVC-AI-MODEL-GW`, Restricted `DB-AI-AUDIT-STORE`, internal/external relationships, and 6 synthetic API contracts).
+
 ## Repository Structure
 
 - `backend/` — `.NET 10` modular monolith (`Domain`, `Infrastructure` with EF Core PostgreSQL migrations & seeder, `Api`, `Tests`).
-- `frontend/` — React + TypeScript (Vite) object catalog UI with offline V4 dark-navy styling and externalized `src/i18n/en.ts`.
+- `frontend/` — React + TypeScript (Vite) catalog, Architecture Builder, Enterprise Map, and Scoped Object Detail UI with offline V4 dark-navy styling and `EN`/`HY`/`RU` translations under `src/i18n/translations/`.
 - `docker-compose.yml` & `.env.example` — Repeatable synthetic local PostgreSQL setup (zero real credentials).
 - `AGENTS.md` & `.agents/skills/` — Antigravity rules, role routing, and 12 reusable specialist skills.
 - `docs/` — Planning and architecture documents:
@@ -77,6 +85,7 @@ Open **Enterprise Map** from the catalog or visit `/enterprise-map` to explore t
   - `docs/MILESTONES.md` — Delivery plan (`M0`–`M8` + post-pilot `M9` Failure Simulation).
   - `docs/ARCHITECTURE_BASELINE.md` — M1 prototype audit, `E2E-M1-01` acceptance scenario, core graph/versioning model.
   - `docs/DECISIONS.md` — Confirmed and open architecture decisions (`OQ-01`–`OQ-22`).
+  - `docs/LOCALIZATION_GLOSSARY.md` — Proposed `EN`/`HY`/`RU` terminology glossary and Enterprise AI Agent walkthrough.
   - `docs/IMPLEMENTATION_STATUS.md` — Current milestone state, verified command evidence, and blockers.
   - `docs/TECHNICAL_REQUIREMENTS.md` & `docs/GOVERNANCE_ROADMAP.md` — Detailed v1.0 baseline and v1.1 proposed governance extension.
 - `reference/Infrastructure_Explorer_Concept_v4.html` — Standalone visual reference (preserved unchanged).
