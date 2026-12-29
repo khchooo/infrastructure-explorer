@@ -23,7 +23,7 @@ export class ApiClientError extends Error {
   }
 }
 
-async function request<T>(path: string, devUserId: string | null, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, devUserId: string | null, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
     ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
     ...(init?.headers as Record<string, string> | undefined),

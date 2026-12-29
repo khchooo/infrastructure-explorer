@@ -1,0 +1,127 @@
+.builder h1 {
+  margin: 0;
+}
+
+.builder a {
+  color: #c9d7eb;
+}
+
+.builder-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.builder label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+  gap: 4px;
+}
+
+.builder input,
+.builder select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.builder-grid {
+  display: grid;
+  grid-template-columns: minmax(170px, 220px) minmax(0, 1fr) minmax(170px, 230px);
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.builder-center {
+  grid-column: 2;
+}
+
+.builder-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.builder-sidebar form {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.builder-catalog {
+  display: grid;
+  gap: 6px;
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.builder-catalog button {
+  width: 100%;
+  text-align: left;
+}
+
+.builder small {
+  display: block;
+}
+
+.builder dl {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.builder dt {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.builder dd {
+  margin: 0 0 4px;
+}
+
+.builder-canvas {
+  min-height: 460px;
+  height: 58vh;
+  border: 1px solid #3e79be;
+  border-radius: 10px;
+  background: #071020;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.builder .react-flow {
+  --xy-background-color: #071020;
+  --xy-minimap-background-color: #0d1a33;
+  --xy-minimap-mask-background-color: rgba(7, 16, 32, 0.72);
+}
+
+.builder .react-flow__node-default {
+  width: 175px;
+  min-height: 64px;
+  background: #0f286e;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.builder .react-flow__node.selected {
+  outline: 2px solid #c9d7eb;
+  outline-offset: 3px;
+}
+
+@media (max-width: 950px) {
+  .builder-grid {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .builder .react-flow__edge-path {
+    animation: none;
+  }
+}

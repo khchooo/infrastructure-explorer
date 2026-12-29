@@ -9,6 +9,7 @@ import type {
   WorkspaceDto,
 } from './api/types';
 import { en } from './i18n/en';
+import { builderText } from './i18n/builder';
 
 const CLASSIFICATION_OPTIONS = ['Internal', 'Restricted', 'HighlyRestricted'] as const;
 
@@ -338,6 +339,7 @@ export default function App() {
         {en.skipToCatalog}
       </a>
       <header className="topbar">
+        <a href="/builder">{builderText.title}</a>
         <div className="brand">
           <h1>{en.appTitle}</h1>
           <small>{en.appSubtitle}</small>

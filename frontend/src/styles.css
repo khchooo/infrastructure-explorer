@@ -21,6 +21,15 @@
   outline-offset: 3px;
 }
 
+a {
+  color: var(--accent-access);
+}
+
+.topbar a {
+  color: var(--accent-api);
+  font-weight: 500;
+}
+
 .skip-link {
   position: absolute;
   z-index: 2;

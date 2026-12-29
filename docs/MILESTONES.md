@@ -44,7 +44,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M1 — Prototype Review, Product Baseline, Architecture Decisions, and First End-to-End Acceptance Scenario *(Current Milestone)*
+### M1 — Prototype Review, Product Baseline, Architecture Decisions, and First End-to-End Acceptance Scenario *(Completed)*
 - **Goal:** Audit `reference/Infrastructure_Explorer_Concept_v4.html` and `docs/TECHNICAL_REQUIREMENTS.md` into a verified product baseline, resolve `OQ-21` (including simulation placement), propose concrete architecture decisions with clear `M2` blockers, and define the first end-to-end synthetic acceptance scenario (`E2E-M1-01`).
 - **Dependencies:** `M0` merged on `main` (`802e01e`).
 - **Deliverables:**
@@ -60,7 +60,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M2 — Object Catalog, Typed Relationships, and Synthetic Seed Dataset *(Initial Usable Release — Core)*
+### M2 — Object Catalog, Typed Relationships, and Synthetic Seed Dataset *(Completed in PR #3)*
 - **Goal:** Implement the approved application foundation, canonical object catalog with stable IDs, typed directional relationships, containment hierarchy invariants, server-side authorization/classification foundation (with synthetic dev auth), and a reproducible synthetic seed dataset.
 - **Dependencies:** `M1` reviewed & merged; human approval of `M2`-blocking decisions in `docs/DECISIONS.md`: `OQ-01` (workspace scope), `OQ-08` (single canonical parent), `OQ-03a` (backend + frontend stack), `OQ-03b` (PostgreSQL), `OQ-04` (authorization contract), and `OQ-05` (classification & default-OFF DTO projection); plus recommended confirmation of `OQ-21`.
 - **Deliverables:**
