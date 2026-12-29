@@ -6,7 +6,6 @@ import AdminSettingsView from './AdminSettingsView';
 describe('M8 Admin Settings and Audit Log views', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    window.localStorage.clear();
   });
 
   it('renders security posture, activates/hides sensitive reveal session, and runs sanitized JSON export', async () => {
@@ -118,7 +117,6 @@ describe('M8 Admin Settings and Audit Log views', () => {
       return new Response('{}', { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
-    window.localStorage.setItem('infra_explorer_identity', 'admin-sec');
 
     render(<AdminSettingsView />);
 
@@ -211,7 +209,6 @@ describe('M8 Admin Settings and Audit Log views', () => {
       return new Response('{}', { status: 200 });
     });
     vi.stubGlobal('fetch', fetchMock);
-    window.localStorage.setItem('infra_explorer_identity', 'viewer-core');
 
     render(<AdminAuditView />);
 
