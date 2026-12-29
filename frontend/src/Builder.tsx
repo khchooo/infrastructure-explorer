@@ -13,6 +13,7 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { catalogApi, request } from './api/client';
 import type {
   CatalogObjectSummary,
+  CatalogObjectDetail,
   DevIdentitySummary,
   ObjectTypeDto,
   RelationshipDto,
@@ -119,6 +120,7 @@ function BuilderWorkspace({ user }: { user: string }) {
   const [dirty, setDirty] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState('');
+  const [selectedDetails, setSelectedDetails] = useState<CatalogObjectDetail | null>(null);
   const [selectedEdge, setSelectedEdge] = useState('');
   const [used, setUsed] = useState<Diagram[] | null>(null);
   const [source, setSource] = useState('');
@@ -130,9 +132,43 @@ function BuilderWorkspace({ user }: { user: string }) {
   const selected = graph.nodes.find((item) => item.objectId === selectedId);
   const edge = graph.edges.find((item) => item.relationshipId === selectedEdge);
   const diagram = diagrams.find((item) => item.id === id);
+  const workspaceId = diagram?.workspaceId;
   const editable = Boolean(diagram?.canEdit && view === 'draft' && version);
   const base = `/api/v1/diagrams/${id}`;
   const reloadDiagrams = () => request<Diagram[]>('/api/v1/diagrams', user);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    let active = true;
+    catalogApi
+      .listObjects(user, { workspaceId })
+      .then((catalog) => {
+        if (active) setObjects(catalog);
+      })
+      .catch((err: Error) => {
+        if (active) setError(err.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, workspaceId]);
+
+  useEffect(() => {
+    setSelectedDetails(null);
+    if (!selectedId) return;
+    let active = true;
+    catalogApi
+      .getObjectDetail(user, selectedId, false)
+      .then((detail) => {
+        if (active) setSelectedDetails(detail);
+      })
+      .catch((err: Error) => {
+        if (active) setError(err.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, selectedId]);
 
   useEffect(() => {
     let active = true;
@@ -606,7 +642,12 @@ function BuilderWorkspace({ user }: { user: string }) {
                 </>
               )}
             </div>
-            <p className="muted">{t.legend}</p>
+            <div className="builder-toolbar">
+              <p className="muted">{t.legend}</p>
+              <button type="button" aria-pressed={motion} onClick={() => setMotion(!motion)}>
+                {t.animate}
+              </button>
+            </div>
             <div className="builder-canvas">
               <ReactFlow
                 nodes={nodes}
@@ -724,6 +765,17 @@ function BuilderWorkspace({ user }: { user: string }) {
               <>
                 <strong>{selected.title}</strong>
                 <small>{selected.key}</small>
+                {selectedDetails?.object.id === selected.objectId && (
+                  <section aria-label={t.catalogDetails}>
+                    <p className="muted">{selectedDetails.description}</p>
+                    <dl>
+                      <dt>{t.classification}</dt>
+                      <dd>{selectedDetails.object.classification}</dd>
+                      <dt>{t.owner}</dt>
+                      <dd>{selectedDetails.object.ownerTeam}</dd>
+                    </dl>
+                  </section>
+                )}
                 {editable && (
                   <>
                     {(['x', 'y'] as const).map((axis) => (

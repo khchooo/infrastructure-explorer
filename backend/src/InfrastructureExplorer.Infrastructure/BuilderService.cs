@@ -338,12 +338,16 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
             submitted_by AS "SubmittedBy", approved_by AS "ApprovedBy", approved_snapshot::text AS "ApprovedSnapshot",
             active_release AS "ActiveRelease" FROM builder_diagrams
         """;
+    private const string SelectOne = SelectRows + " WHERE id = {0}";
+    private const string SelectOneLocked = SelectOne + " FOR UPDATE";
 
     private Task<List<DiagramRow>> Rows(CancellationToken ct) =>
         db.Database.SqlQueryRaw<DiagramRow>(SelectRows + " ORDER BY title, id").ToListAsync(ct);
 
     private async Task<DiagramRow?> Find(Guid id, bool locked, CancellationToken ct) =>
-        (await db.Database.SqlQueryRaw<DiagramRow>(SelectRows + " WHERE id = {0}" + (locked ? " FOR UPDATE" : ""), id)
+        (await (locked
+            ? db.Database.SqlQueryRaw<DiagramRow>(SelectOneLocked, id)
+            : db.Database.SqlQueryRaw<DiagramRow>(SelectOne, id))
             .ToListAsync(ct)).SingleOrDefault();
 
     private static DiagramVersion DraftVersion(DiagramRow row, UserContext user, BuilderGraph graph) =>
