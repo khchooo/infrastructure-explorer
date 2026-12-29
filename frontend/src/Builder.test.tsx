@@ -4,8 +4,25 @@ import { afterEach, expect, it, vi } from 'vitest';
 import Builder from './Builder';
 
 vi.mock('@xyflow/react', () => ({
-  ReactFlow: ({ nodes, children }: { nodes: { id: string }[]; children: ReactNode }) => (
+  ReactFlow: ({
+    nodes,
+    onNodesChange,
+    children,
+  }: {
+    nodes: { id: string }[];
+    onNodesChange?: (changes: { id: string; type: string; selected?: boolean }[]) => void;
+    children: ReactNode;
+  }) => (
     <div data-testid="canvas" data-count={nodes.length}>
+      {nodes.map((node) => (
+        <button
+          key={node.id}
+          type="button"
+          onClick={() => onNodesChange?.([{ id: node.id, type: 'select', selected: true }])}
+        >
+          Select {node.id}
+        </button>
+      ))}
       {children}
     </div>
   ),
@@ -63,7 +80,7 @@ it('adds a canonical reference with the keyboard-accessible control and saves on
                 {
                   objectId: object.id,
                   x: 40,
-                  y: 50,
+                  y: 40,
                   key: object.objectKey,
                   title: object.title,
                   category: object.category,
@@ -78,7 +95,10 @@ it('adds a canonical reference with the keyboard-accessible control and saves on
   });
 
   render(<Builder />);
+  const skipLink = screen.getByRole('link', { name: 'Skip to architecture builder' });
+  expect(skipLink).toHaveAttribute('href', '#builder-content');
   await screen.findByRole('option', { name: 'Synthetic diagram' });
+  expect(screen.getByRole('main')).toHaveAttribute('id', 'builder-content');
   fireEvent.change(screen.getByLabelText('Diagram', { selector: 'select' }), {
     target: { value: 'synthetic-diagram' },
   });
@@ -94,6 +114,15 @@ it('adds a canonical reference with the keyboard-accessible control and saves on
   const write = fetch.mock.calls.find(([, options]) => options?.method === 'PUT');
   expect(JSON.parse(String(write?.[1]?.body))).toEqual({
     version: 1,
-    draft: { placements: [{ objectId: object.id, x: 40, y: 50 }], links: [] },
+    draft: { placements: [{ objectId: object.id, x: 40, y: 40 }], links: [] },
   });
+
+  // Verify React Flow select change syncs inspector selection (keyboard Enter/Space path).
+  fireEvent.change(screen.getByLabelText('Selected object', { selector: 'select' }), {
+    target: { value: '' },
+  });
+  expect(screen.getByLabelText('Selected object', { selector: 'select' })).toHaveValue('');
+  fireEvent.click(screen.getByRole('button', { name: 'Select synthetic-object' }));
+  expect(screen.getByLabelText('Selected object', { selector: 'select' })).toHaveValue('synthetic-object');
+  expect(await screen.findByText('Synthetic catalog details')).toBeInTheDocument();
 });

@@ -66,6 +66,7 @@ export default function Builder() {
   const [user, setUser] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
+    document.title = `${t.title} — Infrastructure Explorer`;
     catalogApi
       .listDevIdentities()
       .then((items) => {
@@ -76,6 +77,9 @@ export default function Builder() {
   }, []);
   return (
     <div className="app-shell builder">
+      <a className="skip-link" href="#builder-content">
+        {t.skipToBuilder}
+      </a>
       <header className="topbar">
         <div>
           <a href="/">{t.catalog}</a>
@@ -285,8 +289,8 @@ function BuilderWorkspace({ user }: { user: string }) {
   }
   function add(
     object: CatalogObjectSummary,
-    x = 40 + graph.nodes.length * 24,
-    y = 50 + graph.nodes.length * 28,
+    x = 40 + (graph.nodes.length % 4) * 230,
+    y = 40 + Math.floor(graph.nodes.length / 4) * 120,
   ) {
     if (!editable || graph.nodes.some((node) => node.objectId === object.id)) return;
     change({
@@ -319,7 +323,8 @@ function BuilderWorkspace({ user }: { user: string }) {
   async function createDiagram(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (dirty && !confirm(t.discard)) return;
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     await run(async () => {
       const newId = await request<string>('/api/v1/diagrams', user, {
         method: 'POST',
@@ -332,6 +337,7 @@ function BuilderWorkspace({ user }: { user: string }) {
       setDiagrams(await reloadDiagrams());
       setId(newId);
       setView('draft');
+      form.reset();
     });
   }
   async function createObject(event: FormEvent<HTMLFormElement>) {
@@ -449,7 +455,12 @@ function BuilderWorkspace({ user }: { user: string }) {
       const { default: ELK } = await import('elkjs/lib/elk.bundled.js');
       const layout = await new ELK().layout({
         id: 'diagram',
-        layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': 'RIGHT' },
+        layoutOptions: {
+          'elk.algorithm': 'layered',
+          'elk.direction': 'RIGHT',
+          'elk.spacing.nodeNode': '48',
+          'elk.layered.spacing.nodeNodeBetweenLayers': '110',
+        },
         children: graph.nodes.map((node) => ({ id: node.objectId, width: 175, height: 64 })),
         edges: graph.edges.map((item) => ({
           id: item.relationshipId,
@@ -475,7 +486,7 @@ function BuilderWorkspace({ user }: { user: string }) {
     return matches && !graph.nodes.some((node) => node.objectId === item.id);
   });
   return (
-    <main>
+    <main id="builder-content">
       <section className="panel builder-toolbar" aria-label={t.diagram}>
         <label>
           {t.diagram}
@@ -547,7 +558,11 @@ function BuilderWorkspace({ user }: { user: string }) {
           {error}
         </p>
       )}
-      {status && <p role="status">{status}</p>}
+      {status && (
+        <p className="banner banner-ok" role="status">
+          {status}
+        </p>
+      )}
       {!id && <p>{t.firstDiagram}</p>}
       {version && (
         <div className="builder-grid">
@@ -667,6 +682,11 @@ function BuilderWorkspace({ user }: { user: string }) {
                 }}
                 onEdgeClick={(_, item) => setSelectedEdge(item.id)}
                 onNodesChange={(changes) => {
+                  const selectedNode = changes.find((item) => item.type === 'select' && item.selected);
+                  if (selectedNode && selectedNode.type === 'select' && selectedNode.id !== selectedId) {
+                    setSelectedId(selectedNode.id);
+                    setUsed(null);
+                  }
                   if (editable && changes.some((item) => item.type === 'position' && item.position)) {
                     const positions = new Map(
                       changes.flatMap((item) =>
@@ -677,6 +697,12 @@ function BuilderWorkspace({ user }: { user: string }) {
                       ...graph,
                       nodes: graph.nodes.map((item) => ({ ...item, ...positions.get(item.objectId) })),
                     });
+                  }
+                }}
+                onEdgesChange={(changes) => {
+                  const nextEdge = changes.find((item) => item.type === 'select' && item.selected);
+                  if (nextEdge && nextEdge.type === 'select' && nextEdge.id !== selectedEdge) {
+                    setSelectedEdge(nextEdge.id);
                   }
                 }}
                 onConnect={(connection) => {
@@ -850,9 +876,9 @@ function BuilderWorkspace({ user }: { user: string }) {
             )}
             {editable && graph.edges.length > 0 && (
               <label>
-                {t.relationshipType}
+                {t.selectedEdge}
                 <select value={selectedEdge} onChange={(event) => setSelectedEdge(event.target.value)}>
-                  <option value="">{t.relationshipType}</option>
+                  <option value="">{t.selectedEdge}</option>
                   {graph.edges.map((item) => (
                     <option key={item.relationshipId} value={item.relationshipId}>
                       {item.type} · {graph.nodes.find((node) => node.objectId === item.sourceId)?.key} →{' '}

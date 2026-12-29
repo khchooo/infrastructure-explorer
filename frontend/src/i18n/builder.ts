@@ -1,4 +1,5 @@
 export const builderText = {
+  skipToBuilder: 'Skip to architecture builder',
   title: 'Architecture Builder',
   catalog: 'Object catalog',
   loading: 'Loading Architecture Builder',
@@ -32,6 +33,7 @@ export const builderText = {
   positionX: 'Horizontal position',
   positionY: 'Vertical position',
   details: 'Selected object',
+  selectedEdge: 'Selected edge',
   catalogDetails: 'Current catalog details',
   classification: 'Classification',
   owner: 'Owner team',

@@ -50,10 +50,13 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
         }
         var id = Guid.NewGuid();
         var json = Encode(Empty);
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO builder_diagrams (id, workspace_id, title, four_eyes, version, draft, last_editor)
             VALUES ({id}, {request.WorkspaceId}, {request.Title.Trim()}, {request.FourEyes}, 1, CAST({json} AS jsonb), {user.UserId})
             """, ct);
+        await Audit(user, id, request.WorkspaceId, 1, "CREATE_DIAGRAM", ct);
+        await tx.CommitAsync(ct);
         return ServiceResult<Guid>.Created(id);
     }
 
@@ -211,18 +214,19 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
             return Missing();
         }
         var snapshot = Encode(graph);
+        var snapshotCurrent = IsSnapshotCurrent(row, snapshot);
         Guid? releaseId = null;
         DiagramVersion result;
         switch (action)
         {
-            case "submit" when row.FourEyes && row.SubmittedBy is null:
+            case "submit" when row.FourEyes && (row.SubmittedBy is null || !snapshotCurrent):
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    UPDATE builder_diagrams SET submitted_by = {user.UserId}, approved_snapshot = CAST({snapshot} AS jsonb) WHERE id = {id}
+                    UPDATE builder_diagrams SET submitted_by = {user.UserId}, approved_by = NULL, approved_snapshot = CAST({snapshot} AS jsonb) WHERE id = {id}
                     """, ct);
                 result = new(row.Version, graph, null, "InReview", false);
                 break;
             case "approve" when CanApprove(row, user):
-                if (Encode(Decode<BuilderGraph>(row.ApprovedSnapshot!)) != snapshot)
+                if (!snapshotCurrent)
                 {
                     return Conflict();
                 }
@@ -232,8 +236,7 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
                 result = new(row.Version, graph, null, "Approved", false);
                 break;
             case "publish" when request.RequestKey is Guid publishKey && publishKey != Guid.Empty:
-                if (row.FourEyes && (row.ApprovedBy is null
-                    || Encode(Decode<BuilderGraph>(row.ApprovedSnapshot!)) != snapshot))
+                if (row.FourEyes && (row.ApprovedBy is null || !snapshotCurrent))
                 {
                     return Conflict();
                 }
@@ -315,7 +318,10 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
         [.. graph.Nodes.Select(n => new BuilderPlacement(n.ObjectId, n.X, n.Y))],
         [.. graph.Edges.Select(e => new BuilderLink(e.RelationshipId, e.Style))]);
 
-    private async Task Audit(UserContext user, DiagramRow row, string action, CancellationToken ct)
+    private Task Audit(UserContext user, DiagramRow row, string action, CancellationToken ct) =>
+        Audit(user, row.Id, row.WorkspaceId, row.Version, action, ct);
+
+    private async Task Audit(UserContext user, Guid targetId, Guid workspaceId, int version, string action, CancellationToken ct)
     {
         db.AuditEvents.Add(new AuditEvent
         {
@@ -323,10 +329,10 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
             ActorId = user.UserId,
             Action = action,
             TargetType = "Diagram",
-            TargetId = row.Id,
-            WorkspaceId = row.WorkspaceId,
+            TargetId = targetId,
+            WorkspaceId = workspaceId,
             Outcome = "Allowed",
-            DetailsRedacted = $"Diagram version {row.Version}.",
+            DetailsRedacted = $"Diagram version {version}.",
             OccurredAtUtc = DateTime.UtcNow,
         });
         await db.SaveChangesAsync(ct);
@@ -350,9 +356,15 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
             : db.Database.SqlQueryRaw<DiagramRow>(SelectOne, id))
             .ToListAsync(ct)).SingleOrDefault();
 
-    private static DiagramVersion DraftVersion(DiagramRow row, UserContext user, BuilderGraph graph) =>
-        new(row.Version, graph, null, row.ApprovedBy is not null ? "Approved" : row.SubmittedBy is not null ? "InReview" : "Draft",
-            CanApprove(row, user));
+    private static DiagramVersion DraftVersion(DiagramRow row, UserContext user, BuilderGraph graph)
+    {
+        var current = !row.FourEyes || row.SubmittedBy is null || IsSnapshotCurrent(row, Encode(graph));
+        var state = !current ? "Draft" : row.ApprovedBy is not null ? "Approved" : row.SubmittedBy is not null ? "InReview" : "Draft";
+        return new(row.Version, graph, null, state, current && CanApprove(row, user));
+    }
+
+    private static bool IsSnapshotCurrent(DiagramRow row, string snapshot) =>
+        row.ApprovedSnapshot is not null && Encode(Decode<BuilderGraph>(row.ApprovedSnapshot)) == snapshot;
 
     private static bool CanApprove(DiagramRow row, UserContext user) =>
         row.FourEyes && row.SubmittedBy is not null && row.ApprovedBy is null

@@ -203,6 +203,140 @@ public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : ICla
         Assert.Equal(HttpStatusCode.OK, adminSubmit.StatusCode);
         using var adminSelfApproval = await approver.PostAsJsonAsync($"{adminPath}/approve", new BuilderTransition(1, null));
         Assert.Equal(HttpStatusCode.Forbidden, adminSelfApproval.StatusCode);
+
+        // Canonical object change after approval invalidates approval (AC-014) and permits fresh re-submission without deadlock.
+        using var staleCatalogPathRes = await editor.PostAsJsonAsync("/api/v1/diagrams", new CreateBuilderDiagram(SyntheticSeedData.WsCoreId, "Synthetic catalog invalidation", true));
+        Assert.Equal(HttpStatusCode.Created, staleCatalogPathRes.StatusCode);
+        var staleDiagId = await staleCatalogPathRes.Content.ReadFromJsonAsync<Guid>();
+        var stalePath = $"/api/v1/diagrams/{staleDiagId}";
+        using var saveBeforeCatalog = await editor.PutAsJsonAsync($"{stalePath}/draft", new SaveBuilderDraft(1, draft));
+        Assert.Equal(HttpStatusCode.OK, saveBeforeCatalog.StatusCode);
+        using var submitBeforeCatalog = await editor.PostAsJsonAsync($"{stalePath}/submit", new BuilderTransition(2, null));
+        Assert.Equal(HttpStatusCode.OK, submitBeforeCatalog.StatusCode);
+        using var approveBeforeCatalog = await approver.PostAsJsonAsync($"{stalePath}/approve", new BuilderTransition(2, null));
+        Assert.Equal(HttpStatusCode.OK, approveBeforeCatalog.StatusCode);
+        using var editCanonical = await editor.PatchAsJsonAsync($"/api/v1/objects/{SyntheticSeedData.ObjSvcAuthTokenId}",
+            new UpdateObjectRequest("Identity Token Service Updated", "Synthetic update", "Identity Platform Team",
+                "Synthetic", DataClassification.Internal, null, null, "{}", 1));
+        Assert.Equal(HttpStatusCode.OK, editCanonical.StatusCode);
+        using var publishAfterCatalogEdit = await editor.PostAsJsonAsync($"{stalePath}/publish", new BuilderTransition(2, Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.Conflict, publishAfterCatalogEdit.StatusCode);
+        var staleDraft = await editor.GetFromJsonAsync<DiagramVersion>($"{stalePath}/draft");
+        Assert.Equal("Draft", staleDraft!.State);
+        Assert.False(staleDraft.CanApprove);
+        using var resubmitAfterCatalog = await editor.PostAsJsonAsync($"{stalePath}/submit", new BuilderTransition(2, null));
+        Assert.Equal(HttpStatusCode.OK, resubmitAfterCatalog.StatusCode);
+        using var reapproveAfterCatalog = await approver.PostAsJsonAsync($"{stalePath}/approve", new BuilderTransition(2, null));
+        Assert.Equal(HttpStatusCode.OK, reapproveAfterCatalog.StatusCode);
+        using var publishRecovered = await editor.PostAsJsonAsync($"{stalePath}/publish", new BuilderTransition(2, Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.OK, publishRecovered.StatusCode);
+    }
+
+    [Fact]
+    public async Task Builder_Enforces_CrossWorkspace_Reuse_Revocation_Redaction_And_Concurrent_Publish()
+    {
+        await factory.ResetAndSeedAsync();
+        using var anon = factory.CreateClient();
+        using var payments = factory.CreateClientAs("editor-payments");
+        using var coreEditor = factory.CreateClientAs("editor-core");
+        using var coreViewer = factory.CreateClientAs("viewer-core");
+
+        // Unauthenticated requests to builder routes return 401.
+        foreach (var route in new[] { "/api/v1/diagrams", $"/api/v1/objects/{SyntheticSeedData.ObjSvcAuthTokenId}/where-used" })
+        {
+            using var unauth = await anon.GetAsync(route);
+            Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+        }
+
+        // Cross-workspace creation denied without Editor access in Core.
+        using var forbiddenCreate = await payments.PostAsJsonAsync("/api/v1/diagrams",
+            new CreateBuilderDiagram(SyntheticSeedData.WsCoreId, "Denied Core Diagram", false));
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenCreate.StatusCode);
+
+        // Payments editor creates a diagram reusing SVC-AUTH-TOKEN via GRANT-001 and REL-003.
+        using var payCreated = await payments.PostAsJsonAsync("/api/v1/diagrams",
+            new CreateBuilderDiagram(SyntheticSeedData.WsPaymentsId, "Payments Reuse Architecture", false));
+        Assert.Equal(HttpStatusCode.Created, payCreated.StatusCode);
+        var payDiagId = await payCreated.Content.ReadFromJsonAsync<Guid>();
+        var payPath = $"/api/v1/diagrams/{payDiagId}";
+
+        // Ungranted Core/Security objects cannot be placed on a Payments diagram.
+        using var ungranted = await payments.PutAsJsonAsync($"{payPath}/draft", new SaveBuilderDraft(1,
+            new BuilderDraft([new(SyntheticSeedData.ObjAppAiAgentId, 0, 0)], [])));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, ungranted.StatusCode);
+
+        var payDraft = new BuilderDraft(
+            [new(SyntheticSeedData.ObjAppPaymentSwitchId, 40, 40), new(SyntheticSeedData.ObjSvcAuthTokenId, 320, 40)],
+            [new(SyntheticSeedData.RelPaymentSwitchAuthId, "animated")]);
+        using var paySave = await payments.PutAsJsonAsync($"{payPath}/draft", new SaveBuilderDraft(1, payDraft));
+        Assert.Equal(HttpStatusCode.OK, paySave.StatusCode);
+        Assert.Contains("no-store", paySave.Headers.CacheControl?.ToString() ?? string.Empty);
+
+        // Sensitive fields must never appear in draft or published diagram payloads (AC-021).
+        var rawDraft = await paySave.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("svc-auth-token.internal.bambuchabank.example", rawDraft);
+        Assert.DoesNotContain("AUTH-Z1", rawDraft);
+
+        // Draft isolation in Where Used: unpublished Core diagram does not appear for viewer-core.
+        using var coreCreated = await coreEditor.PostAsJsonAsync("/api/v1/diagrams",
+            new CreateBuilderDiagram(SyntheticSeedData.WsCoreId, "Unpublished Core Draft", false));
+        Assert.Equal(HttpStatusCode.Created, coreCreated.StatusCode);
+        var coreDiagId = await coreCreated.Content.ReadFromJsonAsync<Guid>();
+        using var coreSave = await coreEditor.PutAsJsonAsync($"/api/v1/diagrams/{coreDiagId}/draft",
+            new SaveBuilderDraft(1, new BuilderDraft([new(SyntheticSeedData.ObjSvcAuthTokenId, 20, 20)], [])));
+        Assert.Equal(HttpStatusCode.OK, coreSave.StatusCode);
+        var viewerWhereUsed = await coreViewer.GetFromJsonAsync<Guid[]>($"/api/v1/objects/{SyntheticSeedData.ObjSvcAuthTokenId}/where-used");
+        Assert.DoesNotContain(coreDiagId, viewerWhereUsed!);
+
+        // Concurrent publish with identical Idempotency-Key returns same release with single audit event (AC-013).
+        var sameKey = Guid.NewGuid();
+        var concurrentSame = await Task.WhenAll(
+            payments.PostAsJsonAsync($"{payPath}/publish", new BuilderTransition(2, sameKey)),
+            payments.PostAsJsonAsync($"{payPath}/publish", new BuilderTransition(2, sameKey)));
+        Assert.All(concurrentSame, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        var r1 = (await concurrentSame[0].Content.ReadFromJsonAsync<DiagramVersion>())!;
+        var r2 = (await concurrentSame[1].Content.ReadFromJsonAsync<DiagramVersion>())!;
+        Assert.Equal(r1.ReleaseId, r2.ReleaseId);
+
+        // Replay with same key but mismatched version is rejected with 409 Conflict.
+        using var mismatchedReplay = await payments.PostAsJsonAsync($"{payPath}/publish", new BuilderTransition(3, sameKey));
+        Assert.Equal(HttpStatusCode.Conflict, mismatchedReplay.StatusCode);
+
+        // Concurrent publish with different keys commits once and rejects the second with 409 Conflict (AC-012).
+        using var nextSave = await payments.PutAsJsonAsync($"{payPath}/draft", new SaveBuilderDraft(3,
+            new BuilderDraft([new(SyntheticSeedData.ObjAppPaymentSwitchId, 80, 80), new(SyntheticSeedData.ObjSvcAuthTokenId, 360, 80)],
+                [new(SyntheticSeedData.RelPaymentSwitchAuthId, "solid")])));
+        Assert.Equal(HttpStatusCode.OK, nextSave.StatusCode);
+        var concurrentDiff = await Task.WhenAll(
+            payments.PostAsJsonAsync($"{payPath}/publish", new BuilderTransition(4, Guid.NewGuid())),
+            payments.PostAsJsonAsync($"{payPath}/publish", new BuilderTransition(4, Guid.NewGuid())));
+        Assert.Single(concurrentDiff, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Single(concurrentDiff, response => response.StatusCode == HttpStatusCode.Conflict);
+
+        // Verify sensitive redaction on published snapshot, CREATE_DIAGRAM audit, single publish audit for replay, and DELETE immutability.
+        using var pubResp = await payments.GetAsync($"{payPath}/published");
+        Assert.Equal(HttpStatusCode.OK, pubResp.StatusCode);
+        Assert.Contains("no-store", pubResp.Headers.CacheControl?.ToString() ?? string.Empty);
+        var rawPub = await pubResp.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("svc-auth-token.internal.bambuchabank.example", rawPub);
+        Assert.DoesNotContain("AUTH-Z1", rawPub);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
+        Assert.Equal(1, await db.AuditEvents.CountAsync(a => a.Action == "CREATE_DIAGRAM" && a.TargetId == payDiagId));
+        Assert.Equal(2, await db.AuditEvents.CountAsync(a => a.Action == "DIAGRAM_PUBLISH" && a.TargetId == payDiagId));
+        var deleteEx = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+            $"DELETE FROM builder_releases WHERE id = {r1.ReleaseId}"));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, deleteEx.SqlState);
+
+        // Revoking cross-workspace reuse grant enforces current authorization on historical releases (AC-026).
+        var grant = await db.ObjectReuseGrants.SingleAsync(g => g.Id == SyntheticSeedData.GrantAuthTokenToPaymentsId);
+        grant.IsActive = false;
+        await db.SaveChangesAsync();
+        using var revokedPublished = await payments.GetAsync($"{payPath}/releases/{r1.ReleaseId}");
+        Assert.Equal(HttpStatusCode.NotFound, revokedPublished.StatusCode);
+        var revokedHistory = await payments.GetFromJsonAsync<BuilderRelease[]>($"{payPath}/releases");
+        Assert.Empty(revokedHistory!);
     }
 
     [Fact]
