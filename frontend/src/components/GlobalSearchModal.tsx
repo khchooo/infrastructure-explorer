@@ -150,10 +150,15 @@ export function GlobalSearchModal({
                 className="ash-search-item"
                 onClick={() => {
                   onClose();
-                  const view = d.activeRelease ? `&release=${encodeURIComponent(d.activeRelease)}` : '';
-                  location.assign(
-                    `/builder?diagram=${encodeURIComponent(d.id)}${view}&user=${encodeURIComponent(user)}`,
-                  );
+                  if (d.activeRelease) {
+                    location.assign(
+                      `/diagram?id=${encodeURIComponent(d.id)}&release=${encodeURIComponent(d.activeRelease)}&user=${encodeURIComponent(user)}`,
+                    );
+                  } else {
+                    location.assign(
+                      `/builder?diagram=${encodeURIComponent(d.id)}&mode=draft&user=${encodeURIComponent(user)}`,
+                    );
+                  }
                 }}
               >
                 <strong>{d.title}</strong>

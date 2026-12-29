@@ -235,6 +235,59 @@ export interface EnterpriseMapSearchHitDto {
   publishedDiagramCount: number;
 }
 
+export interface DomainMapMemberObjectDto {
+  objectId: string;
+  objectKey: string;
+  title: string;
+  objectTypeKey: string;
+  category: string;
+  isShared: boolean;
+}
+
+export interface EnterpriseDomainSummaryDto {
+  diagramId: string;
+  title: string;
+  workspaceId: string;
+  workspaceKey: string;
+  releaseId: string;
+  releaseVersion: number;
+  publishedAtUtc: string;
+  objectCount: number;
+  relationshipCount: number;
+  sharedObjectCount: number;
+  objects: DomainMapMemberObjectDto[];
+}
+
+export interface SharedDomainObjectDto {
+  objectId: string;
+  objectKey: string;
+  title: string;
+  objectTypeKey: string;
+  category: string;
+  workspaceId: string;
+  workspaceKey: string;
+  ownerTeam: string;
+  classification: string;
+  isReusedViaGrant: boolean;
+  publishedDiagramCount: number;
+  domains: NodeProvenanceDto[];
+}
+
+export interface DomainObjectMembershipDto {
+  diagramId: string;
+  objectId: string;
+}
+
+export interface EnterpriseDomainMapDto {
+  mode: string;
+  publishedDiagramCount: number;
+  canonicalObjectCount: number;
+  sharedObjectCount: number;
+  domains: EnterpriseDomainSummaryDto[];
+  sharedObjects: SharedDomainObjectDto[];
+  memberships: DomainObjectMembershipDto[];
+}
+
 export interface AncestorCrumbDto {
   id: string;
   objectKey: string;
@@ -366,6 +419,8 @@ export interface PortfolioDomainCardDto {
   zoneCount: number;
   canEdit: boolean;
   previewNodes: PortfolioPreviewNodeDto[];
+  description?: string | null;
+  rto?: string | null;
 }
 
 export interface BrowseCategoryCountDto {

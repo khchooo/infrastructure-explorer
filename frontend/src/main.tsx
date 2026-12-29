@@ -6,6 +6,8 @@ import './styles.css';
 
 const Overview = lazy(() => import('./views/Overview'));
 const EnterpriseArchitecture = lazy(() => import('./views/EnterpriseArchitecture'));
+const PublishedArchitectureView = lazy(() => import('./views/PublishedArchitectureView'));
+const DependencyExplorer = lazy(() => import('./views/DependencyExplorer'));
 const BrowseInfrastructure = lazy(() => import('./views/BrowseInfrastructure'));
 const DesignTools = lazy(() => import('./views/DesignTools'));
 const RoadmapPlaceholder = lazy(() => import('./views/RoadmapPlaceholder'));
@@ -25,6 +27,20 @@ const initialMessages = TRANSLATIONS[getInitialLocale()];
 const path = location.pathname;
 
 function renderRoute() {
+  if (path === '/diagram') {
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+        <PublishedArchitectureView />
+      </Suspense>
+    );
+  }
+  if (path === '/dependency-explorer') {
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.map.loading}</p>}>
+        <DependencyExplorer />
+      </Suspense>
+    );
+  }
   if (path === '/builder') {
     return (
       <Suspense fallback={<p role="status">{initialMessages.builder.loading}</p>}>

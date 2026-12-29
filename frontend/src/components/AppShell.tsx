@@ -109,7 +109,7 @@ export function AppShell({
               <div className="ash-nav-group-items">
                 {navLink('/architecture', s.navEnterpriseArch)}
                 {navLink('/enterprise-map', s.navEnterpriseMap)}
-                {navLink('/enterprise-map?mode=dependencies', s.navDependencyExplorer)}
+                {navLink('/dependency-explorer', s.navDependencyExplorer)}
                 {navLink('/browse', s.navBrowseInfra)}
                 {navLink('/object-detail', s.navScopedDetail)}
               </div>

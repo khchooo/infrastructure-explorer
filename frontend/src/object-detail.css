@@ -149,6 +149,11 @@
   gap: 12px;
 }
 
+.odetail-sidebar .obj-key {
+  display: block;
+  margin-top: 2px;
+}
+
 .odetail dl {
   margin: 0;
   display: grid;

@@ -10,7 +10,17 @@ public sealed record BuilderLink(Guid RelationshipId, string Style);
 public sealed record BuilderZone(string Id, string Label, double X, double Y, double Width, double Height, string? Color = null);
 public sealed record BuilderDraft(BuilderPlacement[] Placements, BuilderLink[] Links, BuilderZone[]? Zones = null);
 public sealed record BuilderNode(Guid ObjectId, double X, double Y, string Key, string Title, string Category, int Revision, int Classification);
-public sealed record BuilderEdge(Guid RelationshipId, Guid SourceId, Guid TargetId, string Type, string Category, string Style, int Revision, int Classification);
+public sealed record BuilderEdge(
+    Guid RelationshipId,
+    Guid SourceId,
+    Guid TargetId,
+    string Type,
+    string Category,
+    string Style,
+    int Revision,
+    int Classification,
+    string? Protocol = null,
+    string? ChannelOrPort = null);
 public sealed record BuilderGraph(BuilderNode[] Nodes, BuilderEdge[] Edges, BuilderZone[]? Zones = null);
 public sealed record SaveBuilderDraft(int Version, BuilderDraft Draft);
 public sealed record CreateBuilderDiagram(Guid WorkspaceId, string Title, bool FourEyes);
@@ -340,8 +350,17 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
             [.. draft.Links.Select(p =>
             {
                 var r = relations[p.RelationshipId];
-                return new BuilderEdge(r.Id, r.SourceObjectId, r.TargetObjectId, r.RelationshipType.Name,
-                    r.RelationshipType.DefaultFlowCategory, p.Style, r.RowVersion, (int)r.Classification);
+                return new BuilderEdge(
+                    r.Id,
+                    r.SourceObjectId,
+                    r.TargetObjectId,
+                    r.RelationshipType.Name,
+                    r.RelationshipType.DefaultFlowCategory,
+                    p.Style,
+                    r.RowVersion,
+                    (int)r.Classification,
+                    string.IsNullOrWhiteSpace(r.Protocol) ? null : r.Protocol,
+                    string.IsNullOrWhiteSpace(r.ChannelOrPort) ? null : r.ChannelOrPort);
             })],
             zones);
     }

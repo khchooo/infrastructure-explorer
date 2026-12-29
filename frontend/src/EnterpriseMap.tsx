@@ -2,7 +2,6 @@ import {
   Background,
   Controls,
   Handle,
-  MarkerType,
   MiniMap,
   Position,
   ReactFlow,
@@ -17,6 +16,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { catalogApi, enterpriseMapApi } from './api/client';
 import type {
   DevIdentitySummary,
+  EnterpriseDomainMapDto,
   EnterpriseMapEdgeDto,
   EnterpriseMapNodeDto,
   EnterpriseMapSearchHitDto,
@@ -24,9 +24,15 @@ import type {
   WorkspaceDto,
 } from './api/types';
 import { AppShell } from './components/AppShell';
+import { DomainMapBoard } from './graph/DomainMapBoard';
+import { normalizeFlowCategory } from './graph/flowCategories';
+import { FlowMarkerDefs, LogicalFlowEdge } from './graph/LogicalFlowEdge';
+import { saveGraphReturnState } from './graph/navigationState';
+import { TopologyIcon } from './graph/TopologyIcons';
 import { useLocale } from './i18n/locales';
 import { useTheme } from './theme';
 import '@xyflow/react/dist/style.css';
+import './graph/graph.css';
 import './enterprise-map.css';
 
 type Direction = 'both' | 'upstream' | 'downstream';
@@ -72,11 +78,14 @@ const COLORS: Record<string, string> = {
 };
 
 const EnterpriseNode = memo(function EnterpriseNode({ data }: NodeProps<Node<EnterpriseNodeData>>) {
-  const borderColor = COLORS[data.category] ?? '#7daeff';
+  const borderColor = COLORS[data.category] ?? '#0A64C8';
   return (
     <div className={`emap-node${data.isFocused ? ' emap-node-focused' : ''}`} style={{ borderColor }}>
       <Handle type="target" position={Position.Left} />
-      <span className="emap-node-title">{data.title}</span>
+      <div className="inline-row" style={{ gap: 7, alignItems: 'center' }}>
+        <TopologyIcon category={data.category} objectKey={data.objectKey} size={15} />
+        <span className="emap-node-title">{data.title}</span>
+      </div>
       <span className="emap-node-key">{data.objectKey}</span>
       <div className="emap-node-meta">
         {data.isFocused && <span className="emap-node-badge emap-node-badge-focus">{data.focusLabel}</span>}
@@ -96,6 +105,7 @@ const EnterpriseNode = memo(function EnterpriseNode({ data }: NodeProps<Node<Ent
 });
 
 const NODE_TYPES = { enterprise: EnterpriseNode };
+const EDGE_TYPES = { logicalFlow: LogicalFlowEdge };
 
 function computeLayeredPositions(
   nodes: EnterpriseMapNodeDto[],
@@ -298,6 +308,14 @@ function EnterpriseMapWorkspace({
 
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
   const [relationshipTypes, setRelationshipTypes] = useState<RelationshipTypeDto[]>([]);
+  const [domainMap, setDomainMap] = useState<EnterpriseDomainMapDto | null>(null);
+  const explicitGraphMode = Boolean(
+    initialRestore ||
+      initialFocus ||
+      urlParams.get('mode') === 'dependencies' ||
+      urlParams.get('view') === 'graph',
+  );
+  const [viewMode, setViewMode] = useState<'domains' | 'graph'>('graph');
   const [mode, setMode] = useState<MapMode>(initialMode);
   const [focusObjectId, setFocusObjectId] = useState<string>(initialFocus);
   const [direction, setDirection] = useState<Direction>(
@@ -349,11 +367,24 @@ function EnterpriseMapWorkspace({
 
   useEffect(() => {
     let active = true;
-    Promise.all([catalogApi.listWorkspaces(user), catalogApi.listRelationshipTypes(user)])
-      .then(([ws, rels]) => {
+    Promise.all([
+      catalogApi.listWorkspaces(user),
+      catalogApi.listRelationshipTypes(user),
+      enterpriseMapApi.getDomainMap(user).catch(() => null),
+    ])
+      .then(([ws, rels, dm]) => {
         if (!active) return;
         setWorkspaces(ws);
         setRelationshipTypes(rels);
+        if (dm && Array.isArray(dm.domains) && dm.domains.length > 0) {
+          setDomainMap(dm);
+          if (!explicitGraphMode) {
+            setViewMode('domains');
+          }
+        } else {
+          setDomainMap(null);
+          setViewMode('graph');
+        }
       })
       .catch((err: Error) => {
         if (active) setError(err.message);
@@ -361,7 +392,7 @@ function EnterpriseMapWorkspace({
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, explicitGraphMode]);
 
   // Fetch published search suggestions when typing in search box.
   useEffect(() => {
@@ -503,25 +534,22 @@ function EnterpriseMapWorkspace({
 
   const flowEdges: Edge[] = useMemo(
     () =>
-      mapEdges.map((e) => {
-        const stroke = COLORS[e.category] ?? '#0A64C8';
-        return {
-          id: e.relationshipId,
-          type: 'smoothstep',
-          source: e.sourceObjectId,
-          target: e.targetObjectId,
-          label: e.protocol ? `${e.relationshipTypeName} · ${e.protocol}` : e.relationshipTypeName,
-          selected: e.relationshipId === selectedEdgeId,
-          animated: motion && e.style === 'animated',
-          markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
-          style: {
-            stroke,
-            strokeWidth: e.relationshipId === selectedEdgeId ? 3 : 2,
-            strokeDasharray: e.style === 'dashed' ? '7 5' : undefined,
-          },
-        };
-      }),
-    [mapEdges, motion, selectedEdgeId],
+      mapEdges.map((e) => ({
+        id: e.relationshipId,
+        type: 'logicalFlow',
+        source: e.sourceObjectId,
+        target: e.targetObjectId,
+        selected: e.relationshipId === selectedEdgeId,
+        data: {
+          category: normalizeFlowCategory(e.category, e.relationshipTypeName, e.protocol),
+          label: e.relationshipTypeName,
+          protocol: e.protocol,
+          style: e.style,
+          animated: motion,
+          theme,
+        },
+      })),
+    [mapEdges, motion, selectedEdgeId, theme],
   );
 
   const toggleCategory = useCallback((cat: string) => {
@@ -671,50 +699,28 @@ function EnterpriseMapWorkspace({
 
   const navigateToPublishedSource = useCallback(
     (diagramId: string, releaseId: string, highlight: { nodeId?: string; edgeId?: string }) => {
-      const token = crypto.randomUUID().slice(0, 8);
-      const snapshot: SavedMapState = {
+      const token = saveGraphReturnState({
+        route: '/enterprise-map',
         user,
         mode,
         focusObjectId,
         direction,
         depth,
-        selectedNodeId,
+        selectedObjectId: selectedNodeId,
         selectedEdgeId,
-        search,
-        workspaceId,
-        categories,
-        relationshipType,
         viewport: getViewport(),
-      };
-      try {
-        sessionStorage.setItem(`${RETURN_STORAGE_PREFIX}${token}`, JSON.stringify(snapshot));
-      } catch {
-        // Proceed with URL params if sessionStorage is unavailable.
-      }
+      });
       const qs = new URLSearchParams({
-        diagram: diagramId,
+        id: diagramId,
         release: releaseId,
         returnTo: token,
         user,
       });
       if (highlight.nodeId) qs.set('highlightNode', highlight.nodeId);
       if (highlight.edgeId) qs.set('highlightEdge', highlight.edgeId);
-      location.assign(`/builder?${qs.toString()}`);
+      location.assign(`/diagram?${qs.toString()}`);
     },
-    [
-      user,
-      mode,
-      focusObjectId,
-      direction,
-      depth,
-      selectedNodeId,
-      selectedEdgeId,
-      search,
-      workspaceId,
-      categories,
-      relationshipType,
-      getViewport,
-    ],
+    [user, mode, focusObjectId, direction, depth, selectedNodeId, selectedEdgeId, getViewport],
   );
 
   const navigateToObjectDetail = useCallback(
@@ -766,415 +772,470 @@ function EnterpriseMapWorkspace({
     selectedNode && (branchChildren[selectedNode.objectId]?.length ?? 0) > 0,
   );
 
+  const s = messages.shell;
+
   return (
     <main id="enterprise-map-content">
-      <section className="panel" aria-label={t.title}>
-        <div className="emap-toolbar">
-          <div className="emap-search-wrap">
-            <label>
-              {t.searchLabel}
-              <input
-                ref={searchRef}
-                type="search"
-                data-testid="emap-search"
-                placeholder={t.searchPlaceholder}
-                value={search}
-                onFocus={() => setSearchOpen(true)}
-                onBlur={() => setTimeout(() => setSearchOpen(false), 180)}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setSearchOpen(true);
-                }}
-              />
-            </label>
-            {searchOpen && search.trim().length > 0 && (
-              <ul className="emap-search-results" aria-label={t.searchLabel}>
-                {searchHits.length === 0 ? (
-                  <li className="muted">{t.noSearchResults}</li>
-                ) : (
-                  searchHits.map((hit) => (
-                    <li key={hit.objectId}>
-                      <button
-                        type="button"
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => openDependencyExplorer(hit.objectId)}
-                      >
-                        <span>
-                          <strong>{hit.title}</strong> <small>{hit.objectKey}</small>
-                        </span>
-                        <span className="badge">
-                          {hit.publishedDiagramCount}{' '}
-                          {hit.publishedDiagramCount === 1 ? t.diagramCountSingle : t.diagramsCount}
-                        </span>
-                      </button>
-                    </li>
-                  ))
-                )}
-              </ul>
-            )}
-          </div>
-
-          <label>
-            {t.workspace}
-            <select
-              aria-label={t.workspace}
-              value={workspaceId}
-              disabled={busy}
-              onChange={(event) => setWorkspaceId(event.target.value)}
+      {domainMap && domainMap.domains.length > 0 && (
+        <div className="inline-row" style={{ marginBottom: 14, justifyContent: 'space-between' }}>
+          <fieldset className="ash-segmented" aria-label={t.title}>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'domains'}
+              data-testid="emap-tab-domains"
+              onClick={() => setViewMode('domains')}
             >
-              <option value="">{t.workspaceAll}</option>
-              {workspaces.map((ws) => (
-                <option key={ws.id} value={ws.id}>
-                  {ws.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label>
-            {t.relationshipType}
-            <select
-              aria-label={t.relationshipType}
-              value={relationshipType}
-              disabled={busy}
-              onChange={(event) => setRelationshipType(event.target.value)}
+              {s.domainMapTab}
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'graph'}
+              data-testid="emap-tab-graph"
+              onClick={() => setViewMode('graph')}
             >
-              <option value="">{t.relationshipAll}</option>
-              {relationshipTypes.map((rt) => (
-                <option key={rt.id} value={rt.key}>
-                  {rt.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <button type="button" disabled={busy || mapNodes.length === 0} onClick={() => void runElkLayout()}>
-            {t.autoLayout}
-          </button>
-
-          <button type="button" aria-pressed={motion} onClick={() => setMotion((prev) => !prev)}>
-            {t.animate}
-          </button>
-        </div>
-
-        <div className="emap-toolbar" style={{ marginTop: 10 }}>
-          <fieldset className="emap-chips" aria-label={t.categoriesLabel}>
-            {categoryList.map((cat) => (
-              <button
-                key={cat.key}
-                type="button"
-                className="emap-chip"
-                aria-pressed={categories.includes(cat.key)}
-                onClick={() => toggleCategory(cat.key)}
-              >
-                {cat.label}
-              </button>
-            ))}
+              {s.fullGraphTab}
+            </button>
           </fieldset>
-          <p className="muted" style={{ margin: 0 }}>
-            {t.legend}
-          </p>
+          <a href={`/dependency-explorer?user=${encodeURIComponent(user)}`} className="ash-btn-link">
+            {t.explorerTitle} →
+          </a>
         </div>
+      )}
 
-        {mode === 'dependencies' && focusObjectId && (
-          <div className="emap-explorer-bar" data-testid="dependency-explorer-bar">
-            <div>
-              <strong>
-                {t.explorerTitle}: {focusNode ? `${focusNode.title} (${focusNode.objectKey})` : focusObjectId}
-              </strong>
-            </div>
+      {viewMode === 'domains' && domainMap ? (
+        <DomainMapBoard
+          domainMap={domainMap}
+          user={user}
+          onExploreDependencies={(objectId) =>
+            location.assign(
+              `/dependency-explorer?focus=${encodeURIComponent(objectId)}&user=${encodeURIComponent(user)}`,
+            )
+          }
+        />
+      ) : (
+        <>
+          <section className="panel" aria-label={t.title}>
             <div className="emap-toolbar">
-              <fieldset className="emap-chips" aria-label={t.directionLabel}>
-                {(
-                  [
-                    ['both', t.directionBoth],
-                    ['upstream', t.directionUpstream],
-                    ['downstream', t.directionDownstream],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className="emap-chip"
-                    aria-pressed={direction === value}
-                    disabled={busy}
-                    onClick={() => setDirection(value)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </fieldset>
+              <div className="emap-search-wrap">
+                <label>
+                  {t.searchLabel}
+                  <input
+                    ref={searchRef}
+                    type="search"
+                    data-testid="emap-search"
+                    placeholder={t.searchPlaceholder}
+                    value={search}
+                    onFocus={() => setSearchOpen(true)}
+                    onBlur={() => setTimeout(() => setSearchOpen(false), 180)}
+                    onChange={(event) => {
+                      setSearch(event.target.value);
+                      setSearchOpen(true);
+                    }}
+                  />
+                </label>
+                {searchOpen && search.trim().length > 0 && (
+                  <ul className="emap-search-results" aria-label={t.searchLabel}>
+                    {searchHits.length === 0 ? (
+                      <li className="muted">{t.noSearchResults}</li>
+                    ) : (
+                      searchHits.map((hit) => (
+                        <li key={hit.objectId}>
+                          <button
+                            type="button"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => openDependencyExplorer(hit.objectId)}
+                          >
+                            <span>
+                              <strong>{hit.title}</strong> <small>{hit.objectKey}</small>
+                            </span>
+                            <span className="badge">
+                              {hit.publishedDiagramCount}{' '}
+                              {hit.publishedDiagramCount === 1 ? t.diagramCountSingle : t.diagramsCount}
+                            </span>
+                          </button>
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                )}
+              </div>
+
               <label>
-                {t.depthLabel}
+                {t.workspace}
                 <select
-                  aria-label={t.depthLabel}
-                  value={depth}
+                  aria-label={t.workspace}
+                  value={workspaceId}
                   disabled={busy}
-                  onChange={(event) => setDepth(Number(event.target.value))}
+                  onChange={(event) => setWorkspaceId(event.target.value)}
                 >
-                  {[1, 2, 3, 4].map((d) => (
-                    <option key={d} value={d}>
-                      {d} {d === 1 ? t.hop : t.hops}
+                  <option value="">{t.workspaceAll}</option>
+                  {workspaces.map((ws) => (
+                    <option key={ws.id} value={ws.id}>
+                      {ws.name}
                     </option>
                   ))}
                 </select>
               </label>
+
+              <label>
+                {t.relationshipType}
+                <select
+                  aria-label={t.relationshipType}
+                  value={relationshipType}
+                  disabled={busy}
+                  onChange={(event) => setRelationshipType(event.target.value)}
+                >
+                  <option value="">{t.relationshipAll}</option>
+                  {relationshipTypes.map((rt) => (
+                    <option key={rt.id} value={rt.key}>
+                      {rt.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
               <button
                 type="button"
-                onClick={() => {
-                  setMode('overview');
-                  setFocusObjectId('');
-                  setBranchChildren({});
-                }}
+                disabled={busy || mapNodes.length === 0}
+                onClick={() => void runElkLayout()}
               >
-                {t.fullOverview}
+                {t.autoLayout}
+              </button>
+
+              <button type="button" aria-pressed={motion} onClick={() => setMotion((prev) => !prev)}>
+                {t.animate}
               </button>
             </div>
-          </div>
-        )}
-      </section>
 
-      {error && (
-        <p className="banner banner-error" role="alert" style={{ marginTop: 12 }}>
-          {error}
-        </p>
-      )}
-      {truncated && (
-        <p className="banner" role="status" style={{ marginTop: 12 }}>
-          {t.truncatedNotice}
-        </p>
-      )}
-
-      <div className="emap-grid">
-        <section className="panel" aria-label={mode === 'dependencies' ? t.explorerTitle : t.title}>
-          {mapNodes.length === 0 && !busy ? (
-            <p className="muted" role="status">
-              {t.emptyState}
-            </p>
-          ) : (
-            <div className="emap-canvas ash-graph-canvas">
-              <ReactFlow
-                nodes={flowNodes}
-                edges={flowEdges}
-                nodeTypes={NODE_TYPES}
-                colorMode={theme}
-                fitView
-                onlyRenderVisibleElements
-                nodesDraggable={false}
-                nodesConnectable={false}
-                deleteKeyCode={null}
-                onNodeClick={(_, node) => {
-                  setSelectedNodeId(node.id);
-                  setSelectedEdgeId('');
-                }}
-                onEdgeClick={(_, edgeItem) => {
-                  setSelectedEdgeId(edgeItem.id);
-                  setSelectedNodeId('');
-                }}
-                onNodesChange={(changes) => {
-                  const sel = changes.find((c) => c.type === 'select' && c.selected);
-                  if (sel && sel.type === 'select' && sel.id !== selectedNodeId) {
-                    setSelectedNodeId(sel.id);
-                    setSelectedEdgeId('');
-                  }
-                }}
-                onEdgesChange={(changes) => {
-                  const sel = changes.find((c) => c.type === 'select' && c.selected);
-                  if (sel && sel.type === 'select' && sel.id !== selectedEdgeId) {
-                    setSelectedEdgeId(sel.id);
-                    setSelectedNodeId('');
-                  }
-                }}
-              >
-                <Background gap={20} />
-                <Controls showInteractive={false} />
-                <MiniMap pannable zoomable />
-              </ReactFlow>
+            <div className="emap-toolbar" style={{ marginTop: 10 }}>
+              <fieldset className="emap-chips" aria-label={t.categoriesLabel}>
+                {categoryList.map((cat) => (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    className="emap-chip"
+                    aria-pressed={categories.includes(cat.key)}
+                    onClick={() => toggleCategory(cat.key)}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </fieldset>
+              <p className="muted" style={{ margin: 0 }}>
+                {t.legend}
+              </p>
             </div>
-          )}
-        </section>
 
-        <aside className="panel emap-sidebar" aria-label="Provenance inspector">
-          <label>
-            {t.selectedObject}
-            <select
-              aria-label={t.selectedObject}
-              value={selectedNodeId}
-              onChange={(event) => {
-                setSelectedNodeId(event.target.value);
-                if (event.target.value) setSelectedEdgeId('');
-              }}
-            >
-              <option value="">{t.selectObjectPrompt}</option>
-              {mapNodes.map((n) => (
-                <option key={n.objectId} value={n.objectId}>
-                  {n.title} ({n.objectKey})
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {mapEdges.length > 0 && (
-            <label>
-              {t.selectedRelationship}
-              <select
-                aria-label={t.selectedRelationship}
-                value={selectedEdgeId}
-                onChange={(event) => {
-                  setSelectedEdgeId(event.target.value);
-                  if (event.target.value) setSelectedNodeId('');
-                }}
-              >
-                <option value="">{t.selectRelationshipPrompt}</option>
-                {mapEdges.map((e) => {
-                  const src =
-                    mapNodes.find((n) => n.objectId === e.sourceObjectId)?.objectKey ?? e.sourceObjectId;
-                  const tgt =
-                    mapNodes.find((n) => n.objectId === e.targetObjectId)?.objectKey ?? e.targetObjectId;
-                  return (
-                    <option key={e.relationshipId} value={e.relationshipId}>
-                      {e.relationshipTypeName} · {src} → {tgt}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
-          )}
-
-          {selectedNode && (
-            <section aria-label={selectedNode.title} data-testid="emap-node-inspector">
-              <strong>{selectedNode.title}</strong>
-              <small className="obj-key">{selectedNode.objectKey}</small>
-              <dl style={{ marginTop: 8 }}>
-                <dt>{t.objectType}</dt>
-                <dd>{selectedNode.objectTypeKey}</dd>
-                <dt>{t.workspace}</dt>
-                <dd>{selectedNode.workspaceKey}</dd>
-                <dt>{t.owner}</dt>
-                <dd>{selectedNode.ownerTeam}</dd>
-                <dt>{t.classification}</dt>
-                <dd>{selectedNode.classification}</dd>
-                <dt>
-                  {t.upstream} / {t.downstream}
-                </dt>
-                <dd>
-                  ↑ {selectedNode.upstreamCount} · ↓ {selectedNode.downstreamCount}
-                </dd>
-              </dl>
-
-              <div className="emap-actions" style={{ marginTop: 10 }}>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  disabled={busy}
-                  onClick={() => openDependencyExplorer(selectedNode.objectId)}
-                >
-                  {t.exploreDependencies}
-                </button>
-                <button
-                  type="button"
-                  data-testid="emap-open-detail"
-                  disabled={busy}
-                  onClick={() => navigateToObjectDetail(selectedNode.objectId)}
-                >
-                  {t.openDetailedView}
-                </button>
-                {selectedNode.hasMoreUpstream && (
+            {mode === 'dependencies' && focusObjectId && (
+              <div className="emap-explorer-bar" data-testid="dependency-explorer-bar">
+                <div>
+                  <strong>
+                    {t.explorerTitle}:{' '}
+                    {focusNode ? `${focusNode.title} (${focusNode.objectKey})` : focusObjectId}
+                  </strong>
+                </div>
+                <div className="emap-toolbar">
+                  <fieldset className="emap-chips" aria-label={t.directionLabel}>
+                    {(
+                      [
+                        ['both', t.directionBoth],
+                        ['upstream', t.directionUpstream],
+                        ['downstream', t.directionDownstream],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className="emap-chip"
+                        aria-pressed={direction === value}
+                        disabled={busy}
+                        onClick={() => setDirection(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </fieldset>
+                  <label>
+                    {t.depthLabel}
+                    <select
+                      aria-label={t.depthLabel}
+                      value={depth}
+                      disabled={busy}
+                      onChange={(event) => setDepth(Number(event.target.value))}
+                    >
+                      {[1, 2, 3, 4].map((d) => (
+                        <option key={d} value={d}>
+                          {d} {d === 1 ? t.hop : t.hops}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <button
                     type="button"
-                    disabled={busy}
-                    onClick={() => void expandBranch(selectedNode.objectId, 'upstream')}
+                    onClick={() => {
+                      setMode('overview');
+                      setFocusObjectId('');
+                      setBranchChildren({});
+                    }}
                   >
-                    + {t.expandUpstream}
+                    {t.fullOverview}
                   </button>
-                )}
-                {selectedNode.hasMoreDownstream && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void expandBranch(selectedNode.objectId, 'downstream')}
-                  >
-                    + {t.expandDownstream}
-                  </button>
-                )}
-                {selectedBranchExpanded && (
-                  <button type="button" disabled={busy} onClick={() => collapseBranch(selectedNode.objectId)}>
-                    − {t.collapseBranch}
-                  </button>
-                )}
+                </div>
               </div>
+            )}
+          </section>
 
-              <h3 style={{ marginTop: 14, marginBottom: 4, fontSize: '0.92rem' }}>{t.provenanceHeading}</h3>
-              <ul className="emap-provenance-list">
-                {selectedNode.provenance.map((prov) => (
-                  <li key={`${prov.diagramId}-${prov.releaseId}`} className="emap-provenance-item">
-                    <strong>{prov.diagramTitle}</strong>
-                    <small className="muted">
-                      {prov.workspaceKey} · {t.release} {prov.releaseVersion}
-                    </small>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        navigateToPublishedSource(prov.diagramId, prov.releaseId, {
-                          nodeId: selectedNode.objectId,
-                        })
-                      }
-                    >
-                      {t.openSourceDiagram}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
+          {error && (
+            <p className="banner banner-error" role="alert" style={{ marginTop: 12 }}>
+              {error}
+            </p>
+          )}
+          {truncated && (
+            <p className="banner" role="status" style={{ marginTop: 12 }}>
+              {t.truncatedNotice}
+            </p>
           )}
 
-          {selectedEdge && (
-            <section aria-label={selectedEdge.relationshipKey} data-testid="emap-edge-inspector">
-              <strong>{selectedEdge.relationshipTypeName}</strong>
-              <small className="obj-key">
-                {mapNodes.find((n) => n.objectId === selectedEdge.sourceObjectId)?.objectKey ??
-                  selectedEdge.sourceObjectId}{' '}
-                →{' '}
-                {mapNodes.find((n) => n.objectId === selectedEdge.targetObjectId)?.objectKey ??
-                  selectedEdge.targetObjectId}
-              </small>
-              <dl style={{ marginTop: 8 }}>
-                <dt>{t.protocol}</dt>
-                <dd>{selectedEdge.protocol || '—'}</dd>
-                <dt>{t.port}</dt>
-                <dd>{selectedEdge.channelOrPort || '—'}</dd>
-                <dt>{t.criticality}</dt>
-                <dd>{selectedEdge.criticality}</dd>
-              </dl>
+          <div className="emap-grid">
+            <section className="panel" aria-label={mode === 'dependencies' ? t.explorerTitle : t.title}>
+              {mapNodes.length === 0 && !busy ? (
+                <p className="muted" role="status">
+                  {t.emptyState}
+                </p>
+              ) : (
+                <div className="emap-canvas ash-graph-canvas">
+                  <FlowMarkerDefs theme={theme} />
+                  <ReactFlow
+                    nodes={flowNodes}
+                    edges={flowEdges}
+                    nodeTypes={NODE_TYPES}
+                    edgeTypes={EDGE_TYPES}
+                    colorMode={theme}
+                    fitView
+                    onlyRenderVisibleElements
+                    nodesDraggable={false}
+                    nodesConnectable={false}
+                    deleteKeyCode={null}
+                    onNodeClick={(_, node) => {
+                      setSelectedNodeId(node.id);
+                      setSelectedEdgeId('');
+                    }}
+                    onEdgeClick={(_, edgeItem) => {
+                      setSelectedEdgeId(edgeItem.id);
+                      setSelectedNodeId('');
+                    }}
+                    onNodesChange={(changes) => {
+                      const sel = changes.find((c) => c.type === 'select' && c.selected);
+                      if (sel && sel.type === 'select' && sel.id !== selectedNodeId) {
+                        setSelectedNodeId(sel.id);
+                        setSelectedEdgeId('');
+                      }
+                    }}
+                    onEdgesChange={(changes) => {
+                      const sel = changes.find((c) => c.type === 'select' && c.selected);
+                      if (sel && sel.type === 'select' && sel.id !== selectedEdgeId) {
+                        setSelectedEdgeId(sel.id);
+                        setSelectedNodeId('');
+                      }
+                    }}
+                  >
+                    <Background gap={20} />
+                    <Controls showInteractive={false} />
+                    <MiniMap pannable zoomable />
+                  </ReactFlow>
+                </div>
+              )}
+            </section>
 
-              <h3 style={{ marginTop: 14, marginBottom: 4, fontSize: '0.92rem' }}>
-                {t.edgeProvenanceHeading}
-              </h3>
-              <ul className="emap-provenance-list">
-                {selectedEdge.provenance.map((prov) => (
-                  <li key={`${prov.diagramId}-${prov.releaseId}`} className="emap-provenance-item">
-                    <strong>{prov.diagramTitle}</strong>
-                    <small className="muted">
-                      {prov.workspaceKey} · {t.release} {prov.releaseVersion} · {t.publishedAt}{' '}
-                      {new Date(prov.publishedAtUtc).toISOString().slice(0, 10)}
-                    </small>
+            <aside className="panel emap-sidebar" aria-label="Provenance inspector">
+              <label>
+                {t.selectedObject}
+                <select
+                  aria-label={t.selectedObject}
+                  value={selectedNodeId}
+                  onChange={(event) => {
+                    setSelectedNodeId(event.target.value);
+                    if (event.target.value) setSelectedEdgeId('');
+                  }}
+                >
+                  <option value="">{t.selectObjectPrompt}</option>
+                  {mapNodes.map((n) => (
+                    <option key={n.objectId} value={n.objectId}>
+                      {n.title} ({n.objectKey})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {mapEdges.length > 0 && (
+                <label>
+                  {t.selectedRelationship}
+                  <select
+                    aria-label={t.selectedRelationship}
+                    value={selectedEdgeId}
+                    onChange={(event) => {
+                      setSelectedEdgeId(event.target.value);
+                      if (event.target.value) setSelectedNodeId('');
+                    }}
+                  >
+                    <option value="">{t.selectRelationshipPrompt}</option>
+                    {mapEdges.map((e) => {
+                      const src =
+                        mapNodes.find((n) => n.objectId === e.sourceObjectId)?.objectKey ?? e.sourceObjectId;
+                      const tgt =
+                        mapNodes.find((n) => n.objectId === e.targetObjectId)?.objectKey ?? e.targetObjectId;
+                      return (
+                        <option key={e.relationshipId} value={e.relationshipId}>
+                          {e.relationshipTypeName} · {src} → {tgt}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              )}
+
+              {selectedNode && (
+                <section aria-label={selectedNode.title} data-testid="emap-node-inspector">
+                  <strong>{selectedNode.title}</strong>
+                  <small className="obj-key">{selectedNode.objectKey}</small>
+                  <dl style={{ marginTop: 8 }}>
+                    <dt>{t.objectType}</dt>
+                    <dd>{selectedNode.objectTypeKey}</dd>
+                    <dt>{t.workspace}</dt>
+                    <dd>{selectedNode.workspaceKey}</dd>
+                    <dt>{t.owner}</dt>
+                    <dd>{selectedNode.ownerTeam}</dd>
+                    <dt>{t.classification}</dt>
+                    <dd>{selectedNode.classification}</dd>
+                    <dt>
+                      {t.upstream} / {t.downstream}
+                    </dt>
+                    <dd>
+                      ↑ {selectedNode.upstreamCount} · ↓ {selectedNode.downstreamCount}
+                    </dd>
+                  </dl>
+
+                  <div className="emap-actions" style={{ marginTop: 10 }}>
                     <button
                       type="button"
-                      onClick={() =>
-                        navigateToPublishedSource(prov.diagramId, prov.releaseId, {
-                          edgeId: selectedEdge.relationshipId,
-                        })
-                      }
+                      className="btn-primary"
+                      disabled={busy}
+                      onClick={() => openDependencyExplorer(selectedNode.objectId)}
                     >
-                      {t.openSourceDiagram}
+                      {t.exploreDependencies}
                     </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </aside>
-      </div>
+                    <button
+                      type="button"
+                      data-testid="emap-open-detail"
+                      disabled={busy}
+                      onClick={() => navigateToObjectDetail(selectedNode.objectId)}
+                    >
+                      {t.openDetailedView}
+                    </button>
+                    {selectedNode.hasMoreUpstream && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void expandBranch(selectedNode.objectId, 'upstream')}
+                      >
+                        + {t.expandUpstream}
+                      </button>
+                    )}
+                    {selectedNode.hasMoreDownstream && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void expandBranch(selectedNode.objectId, 'downstream')}
+                      >
+                        + {t.expandDownstream}
+                      </button>
+                    )}
+                    {selectedBranchExpanded && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => collapseBranch(selectedNode.objectId)}
+                      >
+                        − {t.collapseBranch}
+                      </button>
+                    )}
+                  </div>
+
+                  <h3 style={{ marginTop: 14, marginBottom: 4, fontSize: '0.92rem' }}>
+                    {t.provenanceHeading}
+                  </h3>
+                  <ul className="emap-provenance-list">
+                    {selectedNode.provenance.map((prov) => (
+                      <li key={`${prov.diagramId}-${prov.releaseId}`} className="emap-provenance-item">
+                        <strong>{prov.diagramTitle}</strong>
+                        <small className="muted">
+                          {prov.workspaceKey} · {t.release} {prov.releaseVersion}
+                        </small>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigateToPublishedSource(prov.diagramId, prov.releaseId, {
+                              nodeId: selectedNode.objectId,
+                            })
+                          }
+                        >
+                          {t.openSourceDiagram}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {selectedEdge && (
+                <section aria-label={selectedEdge.relationshipKey} data-testid="emap-edge-inspector">
+                  <strong>{selectedEdge.relationshipTypeName}</strong>
+                  <small className="obj-key">
+                    {mapNodes.find((n) => n.objectId === selectedEdge.sourceObjectId)?.objectKey ??
+                      selectedEdge.sourceObjectId}{' '}
+                    →{' '}
+                    {mapNodes.find((n) => n.objectId === selectedEdge.targetObjectId)?.objectKey ??
+                      selectedEdge.targetObjectId}
+                  </small>
+                  <dl style={{ marginTop: 8 }}>
+                    <dt>{t.protocol}</dt>
+                    <dd>{selectedEdge.protocol || '—'}</dd>
+                    <dt>{t.port}</dt>
+                    <dd>{selectedEdge.channelOrPort || '—'}</dd>
+                    <dt>{t.criticality}</dt>
+                    <dd>{selectedEdge.criticality}</dd>
+                  </dl>
+
+                  <h3 style={{ marginTop: 14, marginBottom: 4, fontSize: '0.92rem' }}>
+                    {t.edgeProvenanceHeading}
+                  </h3>
+                  <ul className="emap-provenance-list">
+                    {selectedEdge.provenance.map((prov) => (
+                      <li key={`${prov.diagramId}-${prov.releaseId}`} className="emap-provenance-item">
+                        <strong>{prov.diagramTitle}</strong>
+                        <small className="muted">
+                          {prov.workspaceKey} · {t.release} {prov.releaseVersion} · {t.publishedAt}{' '}
+                          {new Date(prov.publishedAtUtc).toISOString().slice(0, 10)}
+                        </small>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigateToPublishedSource(prov.diagramId, prov.releaseId, {
+                              edgeId: selectedEdge.relationshipId,
+                            })
+                          }
+                        >
+                          {t.openSourceDiagram}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </aside>
+          </div>
+        </>
+      )}
     </main>
   );
 }

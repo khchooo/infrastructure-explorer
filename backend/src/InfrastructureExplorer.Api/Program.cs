@@ -63,7 +63,8 @@ if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
         await SyntheticSeedData.SeedEnterpriseAiAgentReferenceAsync(db);
         await SyntheticSeedData.SeedPublishedWalkthroughDiagramsAsync(db);
         await SyntheticSeedData.SeedPortfolioDomainsAsync(db);
-        Console.WriteLine("Synthetic M2-M5B seed data applied idempotently.");
+        await M5cExpandedPortfolioSeed.SeedAsync(db);
+        Console.WriteLine("Synthetic M2-M5C seed data applied idempotently.");
     }
 
     return;
@@ -161,6 +162,15 @@ enterpriseMap.MapGet("/dependencies/{objectId:guid}", async (
     CancellationToken ct) =>
     ToHttpResult(await mapService.GetDependenciesAsync(
         user.CurrentUser!, objectId, direction, depth, category, relationshipType, excludeObjectIds, limit, ct)));
+enterpriseMap.MapGet("/domains", async (
+    HttpContext http,
+    RequestUserAccessor user,
+    EnterpriseMapService mapService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await mapService.GetDomainMapAsync(user.CurrentUser!, ct));
+});
 enterpriseMap.MapGet("/search", async (
     string? q,
     Guid? workspaceId,

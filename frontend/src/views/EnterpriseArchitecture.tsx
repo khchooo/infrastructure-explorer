@@ -138,7 +138,7 @@ export default function EnterpriseArchitecture() {
                 </small>
                 <div className="inline-row">
                   <a
-                    href={`/builder?diagram=${encodeURIComponent(domain.diagramId)}&release=${encodeURIComponent(domain.releaseId)}&user=${encodeURIComponent(user)}`}
+                    href={`/diagram?id=${encodeURIComponent(domain.diagramId)}&release=${encodeURIComponent(domain.releaseId)}&user=${encodeURIComponent(user)}`}
                     className="btn-primary"
                     style={{
                       textDecoration: 'none',
@@ -151,7 +151,7 @@ export default function EnterpriseArchitecture() {
                   </a>
                   {domain.canEdit && (
                     <a
-                      href={`/builder?diagram=${encodeURIComponent(domain.diagramId)}&user=${encodeURIComponent(user)}`}
+                      href={`/builder?diagram=${encodeURIComponent(domain.diagramId)}&mode=draft&user=${encodeURIComponent(user)}`}
                       style={{
                         textDecoration: 'none',
                         padding: '6px 10px',

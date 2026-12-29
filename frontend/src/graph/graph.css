@@ -1,0 +1,527 @@
+/* Unified Graph Visualization Engine Styles — ASH Light & Dark */
+
+@keyframes ash-flow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.ash-flow-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.ash-topo-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ash-topo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.ash-topo-bar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ash-topo-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ash-find-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ash-find-box input {
+  width: 175px;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 0.82rem;
+}
+
+.ash-find-step {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ash-zoom-group {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.ash-zoom-group button {
+  min-height: 32px;
+  padding: 4px 9px;
+  font-size: 0.8rem;
+}
+
+.ash-flow-active-btn {
+  background: var(--info-bg);
+  border-color: var(--primary);
+  color: var(--cyan);
+}
+
+.ash-flow-chip.is-dimmed {
+  opacity: 0.52;
+}
+
+.ash-flow-count {
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--panel2);
+  color: var(--muted);
+}
+
+.ash-flow-reset {
+  border-style: dashed;
+}
+
+.ash-dense-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+}
+
+.ash-topo-canvas-wrap {
+  position: relative;
+  height: clamp(500px, 66vh, 760px);
+  width: 100%;
+}
+
+/* Custom Edge Trace & Halo Label */
+.ash-edge-trace {
+  animation: ash-flow 1.2s linear infinite;
+}
+
+.ash-edge-label {
+  fill: var(--graph-text);
+  stroke: var(--graph-bg);
+  stroke-width: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  pointer-events: none;
+  user-select: none;
+}
+
+.ash-flow-edge:hover .react-flow__edge-path {
+  stroke-width: 2.6px;
+  stroke-opacity: 1;
+}
+
+.ash-flow-edge.is-selected .ash-edge-label,
+.ash-flow-edge:hover .ash-edge-label {
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ash-edge-trace {
+    animation: none;
+  }
+}
+
+/* Unified Topology Node Card */
+.ash-topo-node {
+  width: 214px;
+  min-height: 70px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--graph-node);
+  color: var(--graph-text);
+  border: 1.5px solid var(--line);
+  box-shadow: var(--shadow);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease,
+    opacity 0.15s ease;
+}
+
+.ash-topo-node.is-selected,
+.ash-topo-node.is-focused {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2.5px var(--info-bg);
+}
+
+.ash-topo-node.is-find-match {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--info-bg);
+}
+
+.ash-topo-node.is-find-dimmed {
+  opacity: 0.28;
+}
+
+.ash-topo-handle {
+  width: 8px;
+  height: 8px;
+  background: var(--primary);
+  border: 1.5px solid var(--graph-node);
+}
+
+.ash-node-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.ash-node-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ash-node-pill {
+  font-size: 0.64rem;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--panel2);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+/* Slide-Over Object Inspector Drawer (Overlay on Desktop, Sheet on Mobile) */
+.ash-inspector-overlay {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: min(378px, calc(100% - 24px));
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-drawer);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ash-inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ash-inspector-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ash-inspector-title-row h2 {
+  font-size: 1rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.ash-inspector-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--info-bg);
+  color: var(--cyan);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ash-inspector-close {
+  min-height: 30px;
+  padding: 4px 9px;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+
+.ash-inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel2);
+}
+
+.ash-inspector-actions button,
+.ash-btn-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.ash-btn-link.btn-primary,
+.ash-inspector-actions button.btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.ash-inspector-body {
+  padding: 12px 16px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ash-acc-content {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ash-kv {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.ash-kv dt {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.ash-kv dd {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ash-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+}
+
+.ash-plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ash-dep-pill strong {
+  display: block;
+  font-size: 0.82rem;
+}
+
+.ash-dep-pill small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.73rem;
+}
+
+.ash-api-row {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+}
+
+.ash-api-row strong {
+  display: block;
+  font-size: 0.82rem;
+}
+
+.ash-api-row small {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.ash-crumb-chip {
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  text-decoration: none;
+  color: var(--text);
+}
+
+.ash-scheduled-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.ash-scheduled-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* Enterprise Map Domain-to-Shared-Object Board */
+.ash-domain-board-wrap {
+  overflow-x: auto;
+  background: var(--graph-bg);
+  background-image: radial-gradient(var(--graph-dot) 0.9px, transparent 0.9px);
+  background-size: 20px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 20px;
+}
+
+.ash-domain-board {
+  position: relative;
+  min-width: 680px;
+  margin: 0 auto;
+}
+
+.ash-domain-board-svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ash-domain-col-title {
+  position: absolute;
+  top: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cyan);
+}
+
+.ash-board-card {
+  position: absolute;
+  width: 248px;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--graph-node);
+  border: 1.5px solid var(--line);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease,
+    opacity 0.15s ease;
+}
+
+.ash-board-card[aria-pressed="true"] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2.5px var(--info-bg);
+}
+
+.ash-board-card.is-dimmed {
+  opacity: 0.35;
+}
+
+.ash-board-card strong {
+  font-size: 0.84rem;
+  color: var(--graph-text);
+  overflow-wrap: anywhere;
+}
+
+.ash-board-card small {
+  font-size: 0.73rem;
+  color: var(--graph-secondary);
+}
+
+/* Builder Compact Workspace Modals */
+.ash-dialog-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.ash-dialog-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.ash-dialog-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Published Architecture View Header Strip */
+.ash-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+@media (max-width: 820px) {
+  .ash-inspector-overlay {
+    position: fixed;
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: auto;
+    max-height: 76vh;
+    z-index: 60;
+  }
+
+  .ash-topo-canvas-wrap {
+    height: 62vh;
+    min-height: 400px;
+  }
+
+  .ash-find-box input {
+    width: 140px;
+  }
+}
