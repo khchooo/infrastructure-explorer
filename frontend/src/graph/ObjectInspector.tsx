@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { objectDetailApi } from '../api/client';
-import type { ScopedObjectDetailDto } from '../api/types';
+import { jiraIntegrationApi, objectDetailApi } from '../api/client';
+import type { JiraObjectSummaryDto, ScopedObjectDetailDto } from '../api/types';
 import { useLocale } from '../i18n/locales';
 import { TopologyIcon } from './TopologyIcons';
 
@@ -39,8 +39,10 @@ export function ObjectInspector({
   const s = messages.shell;
   const t = messages.detail;
   const tm = messages.map;
+  const tj = messages.jira;
 
   const [detail, setDetail] = useState<ScopedObjectDetailDto | null>(null);
+  const [jiraSummary, setJiraSummary] = useState<JiraObjectSummaryDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const closeBtnRef = useRef<HTMLButtonElement>(null);
@@ -76,6 +78,7 @@ export function ObjectInspector({
     let active = true;
     setLoading(true);
     setError('');
+    setJiraSummary(null);
     objectDetailApi
       .getScopedDetail(user, objectId)
       .then((data) => {
@@ -90,6 +93,18 @@ export function ObjectInspector({
       .finally(() => {
         if (active) setLoading(false);
       });
+
+    jiraIntegrationApi
+      .getObjectSummary(user, objectId)
+      .then((summary) => {
+        if (active && Array.isArray(summary?.techDebtItems) && Array.isArray(summary?.assets)) {
+          setJiraSummary(summary);
+        }
+      })
+      .catch(() => {
+        if (active) setJiraSummary(null);
+      });
+
     return () => {
       active = false;
     };
@@ -423,6 +438,96 @@ export function ObjectInspector({
           </>
         )}
 
+        {jiraSummary && (
+          <>
+            <details
+              className="ash-accordion"
+              open={jiraSummary.techDebtItems.length > 0}
+              data-testid="inspector-tech-debt"
+            >
+              <summary>
+                {tj.inspectorTechDebt} ({jiraSummary.techDebtItems.length})
+              </summary>
+              <div className="ash-acc-content">
+                {!jiraSummary.enabled ? (
+                  <p className="muted">{tj.disabledBanner}</p>
+                ) : jiraSummary.techDebtItems.length === 0 ? (
+                  <p className="muted">{tj.noObjectDebt}</p>
+                ) : (
+                  <ul className="ash-plain-list">
+                    {jiraSummary.techDebtItems.map((debt) => (
+                      <li key={debt.id} className="ash-api-row">
+                        <div className="inline-row" style={{ justifyContent: 'space-between', gap: 6 }}>
+                          <strong>{debt.jiraIssueKey}</strong>
+                          <span className={`ash-badge ash-sev-${debt.severity.toLowerCase()}`}>
+                            {debt.severity}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '0.82rem', marginTop: 2 }}>{debt.summary}</div>
+                        <small>
+                          {debt.lifecycleStatus}
+                          {debt.progressPercent !== null
+                            ? ` · ${debt.progressPercent}%`
+                            : ` · ${tj.progressNa}`}
+                          {debt.isStale ? ` · ${tj.staleBadge}` : ''}
+                        </small>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {jiraSummary.enabled && (
+                  <a
+                    href={`/tech-debt?objectId=${encodeURIComponent(objectId)}&user=${encodeURIComponent(user)}`}
+                    className="ash-crumb-chip"
+                    style={{ display: 'inline-block', marginTop: 8 }}
+                  >
+                    {tj.openTechDebtRegister} →
+                  </a>
+                )}
+              </div>
+            </details>
+
+            <details
+              className="ash-accordion"
+              open={jiraSummary.assets.length > 0}
+              data-testid="inspector-jira-assets"
+            >
+              <summary>
+                {tj.inspectorJiraAssets} ({jiraSummary.assets.length})
+              </summary>
+              <div className="ash-acc-content">
+                {!jiraSummary.enabled ? (
+                  <p className="muted">{tj.disabledBanner}</p>
+                ) : jiraSummary.assets.length === 0 ? (
+                  <p className="muted">{tj.noObjectAssets}</p>
+                ) : (
+                  <ul className="ash-plain-list">
+                    {jiraSummary.assets.map((asset) => (
+                      <li key={asset.id} className="ash-api-row">
+                        <div className="inline-row" style={{ justifyContent: 'space-between', gap: 6 }}>
+                          <strong>{asset.externalAssetKey}</strong>
+                          <span
+                            className={`ash-badge${asset.mappingStatus === 'Conflict' ? ' ash-badge-warn' : ''}`}
+                          >
+                            {asset.mappingStatus}
+                          </span>
+                        </div>
+                        <small>
+                          {asset.assetType} · {asset.externalOwner}
+                          {asset.isStale ? ` · ${tj.staleBadge}` : ''}
+                        </small>
+                        {asset.conflictNotes && (
+                          <div className="ash-conflict-note">{asset.conflictNotes}</div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </details>
+          </>
+        )}
+
         {extraSections}
 
         <details className="ash-accordion">
@@ -431,19 +536,19 @@ export function ObjectInspector({
             <ul className="ash-scheduled-list">
               <li>
                 <span>{s.navDocumentation}</span>
-                <span className="ash-nav-pill">M6</span>
-              </li>
-              <li>
-                <span>{s.navTechDebt}</span>
-                <span className="ash-nav-pill">M6</span>
+                <span className="ash-nav-pill">OQ-15</span>
               </li>
               <li>
                 <span>{s.navBia}</span>
-                <span className="ash-nav-pill">M6</span>
+                <span className="ash-nav-pill">OQ-19</span>
               </li>
               <li>
                 <span>{s.modeLiveStatus}</span>
                 <span className="ash-nav-pill">M7</span>
+              </li>
+              <li>
+                <span>{s.modeSimulation}</span>
+                <span className="ash-nav-pill">M9</span>
               </li>
             </ul>
           </div>

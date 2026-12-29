@@ -124,12 +124,12 @@ export function AppShell({
               </div>
             </details>
 
-            <details>
+            <details open>
               <summary>{s.groupGovernance}</summary>
               <div className="ash-nav-group-items">
-                {navLink('/roadmap?module=tech-debt', s.navTechDebt, 'M6')}
-                {navLink('/roadmap?module=bia', s.navBia, 'M6')}
-                {navLink('/roadmap?module=as-is-to-be', s.navAsIsToBe, 'M6')}
+                {navLink('/tech-debt', s.navTechDebt)}
+                {navLink('/roadmap?module=bia', s.navBia, 'OQ-19')}
+                {navLink('/roadmap?module=as-is-to-be', s.navAsIsToBe, 'OQ-18')}
                 {navLink('/roadmap?module=simulator', s.navSimulator, 'M9')}
               </div>
             </details>

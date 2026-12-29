@@ -75,10 +75,17 @@ Open **Detailed View** from the slide-over inspector, catalog, Architecture Buil
 - **EN / ՀՅ / РУ Localization & ASH Themes (`NFR-13`, `DEC-03`):** Switch languages (`EN` | `ՀՅ` | `РУ`) and ASH Corporate Light (default) / Dark themes live across all views; toggle **Present** (exit with `Escape`) for distraction-free presentations without losing navigation state.
 - **Expanded 7-Domain Synthetic Portfolio (`--migrate --seed`):** Idempotently seeds all 7 synthetic Bambuchabank domains (`Jira Data Center`, `Digital Channels`, `Payments Switching`, `Data Center & DR`, `Core Ledger`, `Enterprise Identity & Access`, `Enterprise AI Agent`) with immutable `v1` and enriched `v2` published releases and zero real bank data.
 
+## Read-Only Jira Assets Inventory & Technical Debt Links (`M6`, Fixture-First)
+
+Open **Technical Debt** from the Governance sidebar or visit `/tech-debt`:
+- **Read-only separation (`DEC-AGY-02`, `GOV-TD-001`–`GOV-TD-011`):** Backed by a 100% synthetic fixture connector (`Integrations:Jira:ConnectorMode=SyntheticFixture`) storing external mappings in dedicated PostgreSQL tables (`jira_asset_mappings`, `jira_tech_debt_items`, `jira_tech_debt_object_links`, `external_sync_runs`). Importing Jira Assets never silently overwrites authoritative Explorer architecture facts; owner drift is surfaced explicitly as a `Conflict` while canonical Explorer records remain intact.
+- **Idempotency & outage safety (`GOV-TD-001`, `GOV-TD-008`):** Keyed by stable `(jira_instance_id, external_asset_id)` / `(jira_instance_id, jira_issue_id)` so Jira key renames update in place without duplicates; upstream outages preserve previously synced records marked **Stale** rather than resolving debt.
+- **Optional diagram overlay (`GOV-TD-003`):** On `/diagram`, toggle **Debt overlay** (OFF by default) to display server-authorized severity/count badges per node without affecting Architecture Mode. Disable via `Integrations__Jira__Enabled=false` to verify core `M2`–`M5C` workflows degrade cleanly.
+
 ## Repository Structure
 
-- `backend/` — `.NET 10` modular monolith (`Domain`, `Infrastructure` with EF Core PostgreSQL migrations & idempotent `M2`–`M5C` seeders, `Api`, `Tests`).
-- `frontend/` — React 19 + TypeScript (Vite) application with unified React Flow graph engine (`src/graph/`), ASH Corporate Light/Dark design tokens (`src/ash-theme.css`), `EN`/`HY`/`RU` translations (`src/i18n/translations/`), and routes `/`, `/architecture`, `/diagram`, `/enterprise-map`, `/dependency-explorer`, `/browse`, `/object-detail`, `/builder`, `/catalog`, `/design-tools`.
+- `backend/` — `.NET 10` modular monolith (`Domain`, `Infrastructure` with EF Core PostgreSQL migrations, `M2`–`M6` seeders, and fixture Jira connector, `Api`, `Tests`).
+- `frontend/` — React 19 + TypeScript (Vite) application with unified React Flow graph engine (`src/graph/`), ASH Corporate Light/Dark design tokens (`src/ash-theme.css`), `EN`/`HY`/`RU` translations (`src/i18n/translations/`), and routes `/`, `/architecture`, `/diagram`, `/enterprise-map`, `/dependency-explorer`, `/browse`, `/object-detail`, `/builder`, `/catalog`, `/design-tools`, `/tech-debt`.
 - `docker-compose.yml` & `.env.example` — Repeatable synthetic local PostgreSQL setup (zero real credentials).
 - `AGENTS.md` & `.agents/skills/` — Antigravity rules, role routing, and 12 reusable specialist skills.
 - `docs/` — Planning and architecture documents:

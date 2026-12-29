@@ -14,6 +14,10 @@ export interface TopologyNodeData extends Record<string, unknown> {
   isReusedViaGrant?: boolean;
   findState?: 'none' | 'match' | 'dimmed';
   badges?: string[];
+  debtCount?: number;
+  debtSeverity?: string;
+  debtStale?: boolean;
+  debtLabel?: string;
   theme?: ThemeMode;
 }
 
@@ -23,6 +27,7 @@ export const TopologyNode = memo(function TopologyNode({ data, selected }: NodeP
   const theme: ThemeMode = data.theme ?? 'light';
   const accent = getNodeAccentColor(data.category, theme);
   const findState = data.findState ?? 'none';
+  const debtTone = data.debtSeverity ? `ash-sev-${data.debtSeverity.toLowerCase()}` : 'ash-sev-medium';
 
   return (
     <div
@@ -50,6 +55,16 @@ export const TopologyNode = memo(function TopologyNode({ data, selected }: NodeP
         </span>
         <span className="ash-node-foot">
           {data.modeLabel && <span className="ash-node-mode">{data.modeLabel}</span>}
+          {data.debtCount && data.debtCount > 0 ? (
+            <span
+              className={`ash-debt-pill ${debtTone}`}
+              data-testid={`debt-overlay-badge-${data.objectKey}`}
+              title={`${data.debtCount} ${data.debtLabel ?? 'debt'} · ${data.debtSeverity ?? ''}${data.debtStale ? ' (Stale)' : ''}`}
+            >
+              {data.debtCount} {data.debtLabel ?? 'debt'} · {data.debtSeverity}
+              {data.debtStale ? ' *' : ''}
+            </span>
+          ) : null}
           {data.badges && data.badges.length > 0 && (
             <span className="ash-node-badges">
               {data.badges.map((badge) => (
