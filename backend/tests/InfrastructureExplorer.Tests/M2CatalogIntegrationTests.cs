@@ -74,8 +74,13 @@ public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : ICla
         using var viewer = factory.CreateClientAs("viewer-core");
         using var other = factory.CreateClientAs("editor-payments");
         var objectId = SyntheticSeedData.ObjSvcAuthTokenId;
+        using var createdObject = await editor.PostAsJsonAsync("/api/v1/objects", new CreateObjectRequest(
+            "SVC-M3-NEW", "Synthetic builder service", "", "Service", SyntheticSeedData.WsCoreId, null,
+            "QA", "Synthetic", DataClassification.Internal, null, null, "{}"));
+        Assert.Equal(HttpStatusCode.Created, createdObject.StatusCode);
+        var newObject = (await createdObject.Content.ReadFromJsonAsync<CatalogObjectDetailDto>())!.Object.Id;
         var graph = new BuilderDraft(
-            [new(objectId, 20, 40), new(SyntheticSeedData.ObjAppDigitalBankingId, 220, 40)],
+            [new(objectId, 20, 40), new(SyntheticSeedData.ObjAppDigitalBankingId, 220, 40), new(newObject, 80, 200)],
             [new(SyntheticSeedData.RelDigitalBankingAuthId, "animated")]);
 
         async Task<Guid> CreateAsync(string title)
@@ -110,7 +115,12 @@ public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : ICla
         using var published = await editor.PostAsJsonAsync($"{firstPath}/publish", command);
         Assert.Equal(HttpStatusCode.OK, published.StatusCode);
         var firstRelease = (await published.Content.ReadFromJsonAsync<DiagramVersion>())!;
-        using var replay = await editor.PostAsJsonAsync($"{firstPath}/publish", command);
+        using var replayRequest = new HttpRequestMessage(HttpMethod.Post, $"{firstPath}/publish")
+        {
+            Content = JsonContent.Create(command with { RequestKey = null }),
+        };
+        replayRequest.Headers.Add("Idempotency-Key", command.RequestKey.ToString());
+        using var replay = await editor.SendAsync(replayRequest);
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         Assert.Equal(firstRelease.ReleaseId, (await replay.Content.ReadFromJsonAsync<DiagramVersion>())!.ReleaseId);
         using var inaccessible = await other.GetAsync($"{firstPath}/published");
@@ -121,6 +131,7 @@ public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : ICla
         Assert.Equal(HttpStatusCode.OK, remove.StatusCode);
         var reader = await viewer.GetFromJsonAsync<DiagramVersion>($"{firstPath}/published");
         Assert.Equal(20, reader!.Graph.Nodes.Single(node => node.ObjectId == objectId).X);
+        Assert.Contains(reader.Graph.Nodes, node => node.ObjectId == newObject);
         Assert.Single(reader.Graph.Edges);
         Assert.Single((await viewer.GetFromJsonAsync<BuilderRelease[]>($"{firstPath}/releases"))!);
         Assert.Equal(objectId, Assert.Single((await editor.GetFromJsonAsync<DiagramVersion>($"{secondPath}/draft"))!.Graph.Nodes).ObjectId);
@@ -134,6 +145,25 @@ public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : ICla
         var exception = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE builder_releases SET version = 99 WHERE id = {firstRelease.ReleaseId}"));
         Assert.Equal(PostgresErrorCodes.CheckViolation, exception.SqlState);
+
+        var competing = await Task.WhenAll(
+            editor.PutAsJsonAsync($"{secondPath}/draft", new SaveBuilderDraft(secondDraft.Version, new BuilderDraft([new(objectId, 610, 60)], []))),
+            editor.PutAsJsonAsync($"{secondPath}/draft", new SaveBuilderDraft(secondDraft.Version, new BuilderDraft([new(objectId, 620, 60)], []))));
+        Assert.Single(competing, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Single(competing, response => response.StatusCode == HttpStatusCode.Conflict);
+
+        var changed = (await remove.Content.ReadFromJsonAsync<DiagramVersion>())!;
+        using var publishSecond = await editor.PostAsJsonAsync($"{firstPath}/publish", new BuilderTransition(changed.Version, Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.OK, publishSecond.StatusCode);
+        Assert.Empty((await viewer.GetFromJsonAsync<DiagramVersion>($"{firstPath}/published"))!.Graph.Nodes);
+        var archived = await viewer.GetFromJsonAsync<DiagramVersion>($"{firstPath}/releases/{firstRelease.ReleaseId}");
+        Assert.Equal(reader.Graph.Nodes, archived!.Graph.Nodes);
+        Assert.Equal(reader.Graph.Edges, archived.Graph.Edges);
+        var canonical = await db.CatalogObjects.SingleAsync(item => item.Id == objectId);
+        canonical.Classification = DataClassification.HighlyRestricted;
+        await db.SaveChangesAsync();
+        using var reclassified = await viewer.GetAsync($"{firstPath}/releases/{firstRelease.ReleaseId}");
+        Assert.Equal(HttpStatusCode.NotFound, reclassified.StatusCode);
     }
 
     [Fact]
@@ -165,6 +195,14 @@ public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : ICla
         Assert.Equal(HttpStatusCode.OK, reapprove.StatusCode);
         using var published = await editor.PostAsJsonAsync($"{path}/publish", new BuilderTransition(3, Guid.NewGuid()));
         Assert.Equal(HttpStatusCode.OK, published.StatusCode);
+
+        using var adminCreated = await approver.PostAsJsonAsync("/api/v1/diagrams", new CreateBuilderDiagram(SyntheticSeedData.WsCoreId, "Synthetic reviewer separation", true));
+        Assert.Equal(HttpStatusCode.Created, adminCreated.StatusCode);
+        var adminPath = $"/api/v1/diagrams/{await adminCreated.Content.ReadFromJsonAsync<Guid>()}";
+        using var adminSubmit = await approver.PostAsJsonAsync($"{adminPath}/submit", new BuilderTransition(1, null));
+        Assert.Equal(HttpStatusCode.OK, adminSubmit.StatusCode);
+        using var adminSelfApproval = await approver.PostAsJsonAsync($"{adminPath}/approve", new BuilderTransition(1, null));
+        Assert.Equal(HttpStatusCode.Forbidden, adminSelfApproval.StatusCode);
     }
 
     [Fact]

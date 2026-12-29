@@ -429,9 +429,10 @@ function BuilderWorkspace({ user }: { user: string }) {
       if (action === 'publish') publishKey.current ??= crypto.randomUUID();
       const result = await request<Version>(`${base}/${action}`, user, {
         method: 'POST',
+        headers:
+          action === 'publish' && publishKey.current ? { 'Idempotency-Key': publishKey.current } : undefined,
         body: JSON.stringify({
           version: version.version,
-          requestKey: action === 'publish' ? publishKey.current : null,
         }),
       });
       if (action === 'publish') {

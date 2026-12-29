@@ -91,8 +91,19 @@ diagrams.MapGet("/{id:guid}/releases/{releaseId:guid}", async (Guid id, Guid rel
 diagrams.MapGet("/{id:guid}/releases", async (Guid id, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
     BuilderRead(await builderService.HistoryAsync(user.CurrentUser!, id, ct)));
 diagrams.MapPost("/{id:guid}/{action:regex(^(submit|approve|publish)$)}", async (
-    Guid id, string action, BuilderTransition request, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
-    ToHttpResult(await builderService.TransitionAsync(user.CurrentUser!, id, action, request, ct)));
+    Guid id, string action, BuilderTransition request, HttpContext http, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
+{
+    if (action == "publish" && http.Request.Headers.TryGetValue("Idempotency-Key", out var header))
+    {
+        if (!Guid.TryParse(header.ToString(), out var key) || key == Guid.Empty
+            || (request.RequestKey.HasValue && request.RequestKey.Value != key))
+        {
+            return Results.Json(new ApiErrorResponse("DIAGRAM_REQUEST_KEY_INVALID", "Provide one valid publication request key."), statusCode: 422);
+        }
+        request = request with { RequestKey = key };
+    }
+    return ToHttpResult(await builderService.TransitionAsync(user.CurrentUser!, id, action, request, ct));
+});
 v1.MapGet("/objects/{id:guid}/where-used", async (Guid id, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
     Results.Ok(await builderService.WhereUsedAsync(user.CurrentUser!, id, ct)));
 
