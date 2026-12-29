@@ -67,6 +67,107 @@ public sealed class ExplorerApiFactory : WebApplicationFactory<Program>, IAsyncL
 public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : IClassFixture<ExplorerApiFactory>
 {
     [Fact]
+    public async Task Builder_Separates_Placement_Draft_And_Immutable_Publication()
+    {
+        await factory.ResetAndSeedAsync();
+        using var editor = factory.CreateClientAs("editor-core");
+        using var viewer = factory.CreateClientAs("viewer-core");
+        using var other = factory.CreateClientAs("editor-payments");
+        var objectId = SyntheticSeedData.ObjSvcAuthTokenId;
+        var graph = new BuilderDraft(
+            [new(objectId, 20, 40), new(SyntheticSeedData.ObjAppDigitalBankingId, 220, 40)],
+            [new(SyntheticSeedData.RelDigitalBankingAuthId, "animated")]);
+
+        async Task<Guid> CreateAsync(string title)
+        {
+            using var response = await editor.PostAsJsonAsync("/api/v1/diagrams", new CreateBuilderDiagram(SyntheticSeedData.WsCoreId, title, false));
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return await response.Content.ReadFromJsonAsync<Guid>();
+        }
+
+        var first = await CreateAsync("Synthetic channels");
+        var second = await CreateAsync("Synthetic services");
+        var firstPath = $"/api/v1/diagrams/{first}";
+        var secondPath = $"/api/v1/diagrams/{second}";
+        using var draftDenied = await viewer.GetAsync($"{firstPath}/draft");
+        Assert.Equal(HttpStatusCode.NotFound, draftDenied.StatusCode);
+        using var bad = await editor.PutAsJsonAsync($"{firstPath}/draft", new SaveBuilderDraft(1,
+            new BuilderDraft([new(objectId, 0, 0)], graph.Links)));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
+        using var save = await editor.PutAsJsonAsync($"{firstPath}/draft", new SaveBuilderDraft(1, graph));
+        Assert.Equal(HttpStatusCode.OK, save.StatusCode);
+        var saved = (await save.Content.ReadFromJsonAsync<DiagramVersion>())!;
+        using var secondSave = await editor.PutAsJsonAsync($"{secondPath}/draft", new SaveBuilderDraft(1, new BuilderDraft([new(objectId, 600, 60)], [])));
+        Assert.Equal(HttpStatusCode.OK, secondSave.StatusCode);
+        var secondDraft = (await secondSave.Content.ReadFromJsonAsync<DiagramVersion>())!;
+        Assert.Equal(600, Assert.Single(secondDraft.Graph.Nodes).X);
+        var used = await editor.GetFromJsonAsync<Guid[]>($"/api/v1/objects/{objectId}/where-used");
+        Assert.Equal(new[] { first, second }.Order(), used!.Order());
+
+        using var stale = await editor.PutAsJsonAsync($"{firstPath}/draft", new SaveBuilderDraft(1, graph));
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        var command = new BuilderTransition(saved.Version, Guid.NewGuid());
+        using var published = await editor.PostAsJsonAsync($"{firstPath}/publish", command);
+        Assert.Equal(HttpStatusCode.OK, published.StatusCode);
+        var firstRelease = (await published.Content.ReadFromJsonAsync<DiagramVersion>())!;
+        using var replay = await editor.PostAsJsonAsync($"{firstPath}/publish", command);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal(firstRelease.ReleaseId, (await replay.Content.ReadFromJsonAsync<DiagramVersion>())!.ReleaseId);
+        using var inaccessible = await other.GetAsync($"{firstPath}/published");
+        Assert.Equal(HttpStatusCode.NotFound, inaccessible.StatusCode);
+
+        using var remove = await editor.PutAsJsonAsync($"{firstPath}/draft",
+            new SaveBuilderDraft(saved.Version + 1, new BuilderDraft([], [])));
+        Assert.Equal(HttpStatusCode.OK, remove.StatusCode);
+        var reader = await viewer.GetFromJsonAsync<DiagramVersion>($"{firstPath}/published");
+        Assert.Equal(20, reader!.Graph.Nodes.Single(node => node.ObjectId == objectId).X);
+        Assert.Single(reader.Graph.Edges);
+        Assert.Single((await viewer.GetFromJsonAsync<BuilderRelease[]>($"{firstPath}/releases"))!);
+        Assert.Equal(objectId, Assert.Single((await editor.GetFromJsonAsync<DiagramVersion>($"{secondPath}/draft"))!.Graph.Nodes).ObjectId);
+        using var retire = await editor.PostAsJsonAsync($"/api/v1/objects/{objectId}/retire", new RetireObjectRequest(1));
+        Assert.Equal(HttpStatusCode.Conflict, retire.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
+        Assert.Equal(1, await db.AuditEvents.CountAsync(audit => audit.Action == "DIAGRAM_PUBLISH" && audit.TargetId == first));
+        Assert.Equal(1, await db.CatalogObjects.CountAsync(item => item.Id == objectId));
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE builder_releases SET version = 99 WHERE id = {firstRelease.ReleaseId}"));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, exception.SqlState);
+    }
+
+    [Fact]
+    public async Task Builder_Four_Eyes_Rejects_Self_Approval_And_Stale_Review()
+    {
+        await factory.ResetAndSeedAsync();
+        using var editor = factory.CreateClientAs("editor-core");
+        using var approver = factory.CreateClientAs("admin-sec");
+        using var created = await editor.PostAsJsonAsync("/api/v1/diagrams", new CreateBuilderDiagram(SyntheticSeedData.WsCoreId, "Synthetic review", true));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var path = $"/api/v1/diagrams/{await created.Content.ReadFromJsonAsync<Guid>()}";
+        var draft = new BuilderDraft([new(SyntheticSeedData.ObjSvcAuthTokenId, 0, 0)], []);
+        using var save = await editor.PutAsJsonAsync($"{path}/draft", new SaveBuilderDraft(1, draft));
+        Assert.Equal(HttpStatusCode.OK, save.StatusCode);
+        var submission = new BuilderTransition(2, null);
+        using var submit = await editor.PostAsJsonAsync($"{path}/submit", submission);
+        Assert.Equal(HttpStatusCode.OK, submit.StatusCode);
+        using var self = await editor.PostAsJsonAsync($"{path}/approve", submission);
+        Assert.Equal(HttpStatusCode.Forbidden, self.StatusCode);
+        using var approval = await approver.PostAsJsonAsync($"{path}/approve", submission);
+        Assert.Equal(HttpStatusCode.OK, approval.StatusCode);
+        using var change = await editor.PutAsJsonAsync($"{path}/draft", new SaveBuilderDraft(2, new BuilderDraft([new(SyntheticSeedData.ObjSvcAuthTokenId, 100, 100)], [])));
+        Assert.Equal(HttpStatusCode.OK, change.StatusCode);
+        using var stale = await editor.PostAsJsonAsync($"{path}/publish", new BuilderTransition(3, Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        using var resubmit = await editor.PostAsJsonAsync($"{path}/submit", new BuilderTransition(3, null));
+        Assert.Equal(HttpStatusCode.OK, resubmit.StatusCode);
+        using var reapprove = await approver.PostAsJsonAsync($"{path}/approve", new BuilderTransition(3, null));
+        Assert.Equal(HttpStatusCode.OK, reapprove.StatusCode);
+        using var published = await editor.PostAsJsonAsync($"{path}/publish", new BuilderTransition(3, Guid.NewGuid()));
+        Assert.Equal(HttpStatusCode.OK, published.StatusCode);
+    }
+
+    [Fact]
     public async Task Object_Type_Schema_Validates_Writes_And_Retirement_Preserves_Identity()
     {
         await factory.ResetAndSeedAsync();

@@ -656,6 +656,10 @@ public sealed class CatalogService(
         {
             return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "The catalog object changed. Reload and retry.");
         }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { ConstraintName: "ck_builder_object_in_use" })
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(409, "OBJECT_IN_USE", "Remove the object from active diagrams before retiring it.");
+        }
 
         return await GetObjectDetailAsync(user, id, revealSensitive: false, ct);
     }

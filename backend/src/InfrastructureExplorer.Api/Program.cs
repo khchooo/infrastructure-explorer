@@ -16,6 +16,7 @@ builder.Services.AddSingleton(authOptions);
 builder.Services.AddScoped<RequestUserAccessor>();
 builder.Services.AddScoped<AuthorizationPolicyService>();
 builder.Services.AddScoped<CatalogService>();
+builder.Services.AddScoped<BuilderService>();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
@@ -74,6 +75,26 @@ app.MapGet("/health", async (ExplorerDbContext db, CancellationToken ct) =>
 });
 
 var v1 = app.MapGroup("/api/v1");
+var diagrams = v1.MapGroup("/diagrams");
+diagrams.MapGet("/", async (RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
+    Results.Ok(await builderService.ListAsync(user.CurrentUser!, ct)));
+diagrams.MapPost("/", async (CreateBuilderDiagram request, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
+    ToHttpResult(await builderService.CreateAsync(user.CurrentUser!, request, ct)));
+diagrams.MapGet("/{id:guid}/draft", async (Guid id, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
+    BuilderRead(await builderService.ReadDraftAsync(user.CurrentUser!, id, ct)));
+diagrams.MapPut("/{id:guid}/draft", async (Guid id, SaveBuilderDraft request, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
+    ToHttpResult(await builderService.SaveAsync(user.CurrentUser!, id, request, ct)));
+diagrams.MapGet("/{id:guid}/published", async (Guid id, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
+    BuilderRead(await builderService.ReadReleaseAsync(user.CurrentUser!, id, null, ct)));
+diagrams.MapGet("/{id:guid}/releases/{releaseId:guid}", async (Guid id, Guid releaseId, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
+    BuilderRead(await builderService.ReadReleaseAsync(user.CurrentUser!, id, releaseId, ct)));
+diagrams.MapGet("/{id:guid}/releases", async (Guid id, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
+    BuilderRead(await builderService.HistoryAsync(user.CurrentUser!, id, ct)));
+diagrams.MapPost("/{id:guid}/{action:regex(^(submit|approve|publish)$)}", async (
+    Guid id, string action, BuilderTransition request, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
+    ToHttpResult(await builderService.TransitionAsync(user.CurrentUser!, id, action, request, ct)));
+v1.MapGet("/objects/{id:guid}/where-used", async (Guid id, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
+    Results.Ok(await builderService.WhereUsedAsync(user.CurrentUser!, id, ct)));
 
 if (app.Environment.IsDevelopment() && authOptions.EnableSyntheticDevAuth)
 {
@@ -200,6 +221,10 @@ v1.MapPost("/relationships", async (
 });
 
 app.Run();
+
+static IResult BuilderRead<T>(T? result) where T : class => result is null
+    ? Results.NotFound(new ApiErrorResponse("DIAGRAM_NOT_FOUND", "Diagram is unavailable."))
+    : Results.Ok(result);
 
 static IResult ToHttpResult<T>(ServiceResult<T> result, string? createdLocation = null)
 {

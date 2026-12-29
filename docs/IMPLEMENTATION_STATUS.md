@@ -1,13 +1,13 @@
 # Implementation status
 
-Status: `M0` (`802e01e`) and `M1` (`730ba4e`) merged on `main`. M2 passed its verification run on `feature/m2-object-catalog` and is awaiting review in draft PR #3. The original reference and starter archive are preserved.
+Status: M0, M1, and M2 are merged on `main`. M2 merged through PR #3 at `bac25df`. M3 is under verification on `feature/m3-architecture-builder`.
 
 | Milestone | Status | Scope / Evidence | Blockers |
 |---|---|---|---|
 | `M0` | **Completed** (`main` @ `802e01e`, PR #1) | Root `AGENTS.md`, 12 skills under `.agents/skills/`, `docs/PROJECT_BRIEF.md`, `docs/MILESTONES.md`, extracted baseline docs & V4 reference | None |
 | `M1` | **Completed** (`main` @ `730ba4e`, PR #2) | `docs/ARCHITECTURE_BASELINE.md`, `E2E-M1-01` scenario, core graph/versioning model, architecture decisions | None |
-| `M2` | **Verified, awaiting review** (`feature/m2-object-catalog`) | 13 PostgreSQL integration and security tests, repeatable migration and seed, frontend build and test, npm audit, and two-width browser smoke check. Verification evidence is recorded below. | Human review in draft PR #3 |
-| `M3` | Not started (Next) | Architecture Builder canvas with draft and publish workflow (`Release` + `ReleaseItem` immutable manifests) | Approve `OQ-03c` (React Flow + ELK.js) and `OQ-02`/`OQ-09` (publication/review policy) before M3 |
+| `M2` | **Completed** (`main` @ `bac25df`, PR #3) | 15 backend tests, frontend build and test, repeatable migration and seed, format and lint, and npm audit passed on the final M2 revision. | None |
+| `M3` | **Verifying** (`feature/m3-architecture-builder`) | Architecture Builder canvas, canonical placements, release manifests, and direct or four-eyes publication. | Final M3 verification and human review |
 | `M4` | Not started | Enterprise Map, Dependency Explorer, and published relationship provenance | Complete `M3` |
 | `M5` | Not started | Scoped Object Details, API catalog, `EN`/`HY`/`RU` UI, Enterprise AI Agent reference product | Complete `M4`; confirm `OQ-11` |
 | `M6`–`M7` | Not started (Optional) | Read-only Jira Assets & debt links (`M6`), Live Status fixture monitoring adapter (`M7`) | Optional post-core; resolve `OQ-07`, `OQ-13`, `OQ-16`, `OQ-17` before real connectors |

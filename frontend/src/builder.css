@@ -1,0 +1,96 @@
+.builder h1 {
+  margin: 0;
+}
+
+.builder a {
+  color: #c9d7eb;
+}
+
+.builder-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.builder label {
+  display: grid;
+  gap: 4px;
+}
+
+.builder-grid {
+  display: grid;
+  grid-template-columns: minmax(170px, 220px) minmax(0, 1fr) minmax(170px, 230px);
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.builder-center {
+  grid-column: 2;
+}
+
+.builder-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.builder-sidebar form {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.builder-catalog {
+  display: grid;
+  gap: 6px;
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.builder-catalog button {
+  width: 100%;
+  text-align: left;
+}
+
+.builder small {
+  display: block;
+}
+
+.builder-canvas {
+  min-height: 460px;
+  height: 58vh;
+  border: 1px solid #3e79be;
+  border-radius: 10px;
+  background: #071020;
+  margin-bottom: 12px;
+}
+
+.builder .react-flow__node-default {
+  width: 175px;
+  min-height: 64px;
+  background: #0f286e;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.builder .react-flow__node.selected {
+  outline: 2px solid #c9d7eb;
+  outline-offset: 3px;
+}
+
+@media (max-width: 950px) {
+  .builder-grid {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .builder .react-flow__edge-path {
+    animation: none;
+  }
+}
