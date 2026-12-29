@@ -3,24 +3,29 @@ import {
   Controls,
   MarkerType,
   MiniMap,
+  Position,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
-  type Node,
   type Edge,
+  type Node,
+  type NodeProps,
 } from '@xyflow/react';
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, memo, useEffect, useMemo, useRef, useState } from 'react';
 import { catalogApi, request } from './api/client';
 import type {
-  CatalogObjectSummary,
+  BuilderZoneDto,
   CatalogObjectDetail,
+  CatalogObjectSummary,
   DevIdentitySummary,
   ObjectTypeDto,
   RelationshipDto,
   RelationshipTypeDto,
   WorkspaceDto,
 } from './api/types';
-import { LocaleSwitcher, useLocale } from './i18n/locales';
+import { AppShell } from './components/AppShell';
+import { useLocale } from './i18n/locales';
+import { useTheme } from './theme';
 import '@xyflow/react/dist/style.css';
 import './builder.css';
 
@@ -34,7 +39,7 @@ type Link = {
   category: string;
   style: Style;
 };
-type Graph = { nodes: Placement[]; edges: Link[] };
+type Graph = { nodes: Placement[]; edges: Link[]; zones?: BuilderZoneDto[] };
 type Diagram = {
   id: string;
   workspaceId: string;
@@ -51,18 +56,42 @@ type Version = {
   canApprove: boolean;
 };
 type Release = { id: string; version: number; publishedAt: string };
+
 const styles: Style[] = ['solid', 'dashed', 'animated'];
 const colors: Record<string, string> = {
-  access: '#7daeff',
-  api: '#45e7ff',
-  data: '#4ee7b5',
-  auth: '#bc96ff',
-  events: '#ff82d9',
+  access: '#0A64C8',
+  api: '#0050A1',
+  data: '#A15C0B',
+  auth: '#6145A3',
+  events: '#087B83',
 };
-const empty: Graph = { nodes: [], edges: [] };
+const catGlyph: Record<string, string> = {
+  access: 'GW',
+  api: 'AP',
+  data: 'DB',
+  auth: 'ID',
+  events: 'EV',
+};
+const empty: Graph = { nodes: [], edges: [], zones: [] };
+
+type ZoneNodeData = { label: string; color?: string | null };
+
+const ZoneNode = memo(function ZoneNode({ data }: NodeProps<Node<ZoneNodeData>>) {
+  return (
+    <div
+      className="ash-zone-box"
+      style={{ borderColor: data.color || 'var(--line)' }}
+      data-testid="builder-zone-box"
+    >
+      <span className="ash-zone-label">{data.label}</span>
+    </div>
+  );
+});
+
+const BUILDER_NODE_TYPES = { zone: ZoneNode };
 
 export default function Builder() {
-  const { locale, setLocale, messages } = useLocale();
+  const { messages } = useLocale();
   const t = messages.builder;
   const tc = messages.common;
   const tMap = messages.map;
@@ -90,57 +119,64 @@ export default function Builder() {
       })
       .catch((err: Error) => setError(err.message));
   }, [initialUserParam]);
+
   return (
-    <div className="app-shell builder">
-      <a className="skip-link" href="#builder-content">
-        {t.skipToBuilder}
-      </a>
-      <header className="topbar">
-        <div>
-          <nav className="inline-row" aria-label={tc.navPrimary}>
-            <a href="/">{t.catalog}</a>
-            <a href="/enterprise-map">{tMap.title}</a>
-            <a href="/object-detail">{tc.objectDetail}</a>
-            {returnTo && (
-              <a
-                href={`/enterprise-map?restore=${encodeURIComponent(returnTo)}`}
-                className="pill"
-                data-testid="back-to-enterprise-map"
-              >
-                ← {tMap.backToMap}
-              </a>
-            )}
-          </nav>
-          <h1>{t.title}</h1>
-        </div>
-        <div className="topbar-controls">
-          <LocaleSwitcher locale={locale} onChange={setLocale} label={tc.languageLabel} />
-          <span className="pill">{t.synthetic}</span>
-          <label>
-            {t.identity}{' '}
-            <select value={user} onChange={(event) => setUser(event.target.value)}>
-              {identities.map((item) => (
-                <option key={item.userId} value={item.userId}>
-                  {item.displayName}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      </header>
-      {error && <p role="alert">{error}</p>}
-      {user && (
-        <ReactFlowProvider key={user}>
-          <BuilderWorkspace
-            user={user}
-            initialDiagramId={initialDiagramId}
-            initialView={initialRelease || (initialDiagramId ? 'published' : 'draft')}
-            initialHighlightNode={initialHighlightNode}
-            initialHighlightEdge={initialHighlightEdge}
-          />
-        </ReactFlowProvider>
-      )}
-    </div>
+    <AppShell
+      activePath="/builder"
+      breadcrumb={t.title}
+      skipToId="builder-content"
+      skipLabel={t.skipToBuilder}
+      identities={identities}
+      user={user}
+      onUserChange={setUser}
+      extraTopControls={
+        returnTo ? (
+          <a
+            href={`/enterprise-map?restore=${encodeURIComponent(returnTo)}`}
+            className="pill"
+            data-testid="back-to-enterprise-map"
+          >
+            ← {tMap.backToMap}
+          </a>
+        ) : undefined
+      }
+    >
+      <div className="builder">
+        <section className="ash-hero">
+          <div>
+            <span className="eyebrow">{messages.shell.groupDesign}</span>
+            <h1>{t.title}</h1>
+          </div>
+          <fieldset className="ash-segmented" aria-label="Operating mode">
+            <button type="button" aria-pressed={true}>
+              {messages.shell.modeArchitecture}
+            </button>
+            <button type="button" aria-pressed={false} disabled title={messages.shell.milestoneUpcomingCopy}>
+              {messages.shell.modeSimulation}
+            </button>
+            <button type="button" aria-pressed={false} disabled title={messages.shell.milestoneUpcomingCopy}>
+              {messages.shell.modeLiveStatus}
+            </button>
+          </fieldset>
+        </section>
+        {error && (
+          <p className="banner banner-error" role="alert">
+            {error}
+          </p>
+        )}
+        {user && (
+          <ReactFlowProvider key={user}>
+            <BuilderWorkspace
+              user={user}
+              initialDiagramId={initialDiagramId}
+              initialView={initialRelease || (initialDiagramId ? 'published' : 'draft')}
+              initialHighlightNode={initialHighlightNode}
+              initialHighlightEdge={initialHighlightEdge}
+            />
+          </ReactFlowProvider>
+        )}
+      </div>
+    </AppShell>
   );
 }
 
@@ -158,7 +194,9 @@ function BuilderWorkspace({
   initialHighlightEdge?: string;
 }) {
   const { messages } = useLocale();
+  const { theme } = useTheme();
   const t = messages.builder;
+  const s = messages.shell;
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
   const [types, setTypes] = useState<ObjectTypeDto[]>([]);
   const [relationshipTypes, setRelationshipTypes] = useState<RelationshipTypeDto[]>([]);
@@ -169,11 +207,16 @@ function BuilderWorkspace({
   const [version, setVersion] = useState<Version | null>(null);
   const [history, setHistory] = useState<Release[]>([]);
   const [graph, setGraph] = useState<Graph>(empty);
+  const [past, setPast] = useState<Graph[]>([]);
+  const [future, setFuture] = useState<Graph[]>([]);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [search, setSearch] = useState('');
+  const [findTerm, setFindTerm] = useState('');
+  const [flowFilter, setFlowFilter] = useState<string>('');
+  const [newZoneLabel, setNewZoneLabel] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [selectedDetails, setSelectedDetails] = useState<CatalogObjectDetail | null>(null);
   const [selectedEdge, setSelectedEdge] = useState('');
@@ -253,9 +296,9 @@ function BuilderWorkspace({
 
   useEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)');
-    const change = () => setMotion(!media.matches);
-    media.addEventListener('change', change);
-    return () => media.removeEventListener('change', change);
+    const onMotion = () => setMotion(!media.matches);
+    media.addEventListener('change', onMotion);
+    return () => media.removeEventListener('change', onMotion);
   }, []);
 
   useEffect(() => {
@@ -264,6 +307,8 @@ function BuilderWorkspace({
     const path = view === 'draft' || view === 'published' ? view : `releases/${view}`;
     setVersion(null);
     setGraph(empty);
+    setPast([]);
+    setFuture([]);
     setSelectedId('');
     setSelectedEdge('');
     setUsed(null);
@@ -273,7 +318,7 @@ function BuilderWorkspace({
       .then(([next, releases]) => {
         if (!active) return;
         setVersion(next);
-        setGraph(next.graph);
+        setGraph({ ...next.graph, zones: next.graph.zones ?? [] });
         setHistory(releases);
         const hl = pendingHighlight.current;
         if (hl.node && next.graph.nodes.some((n) => n.objectId === hl.node)) {
@@ -292,42 +337,82 @@ function BuilderWorkspace({
     };
   }, [base, id, user, view]);
 
-  const nodes: Node[] = useMemo(
-    () =>
-      graph.nodes.map((n) => ({
+  const nodes: Node[] = useMemo(() => {
+    const q = findTerm.trim().toLowerCase();
+    const zoneNodes: Node[] = (graph.zones ?? []).map((z) => ({
+      id: `zone:${z.id}`,
+      type: 'zone',
+      position: { x: z.x, y: z.y },
+      style: { width: z.width, height: z.height, zIndex: -1, pointerEvents: editable ? 'auto' : 'none' },
+      draggable: editable && !busy,
+      selectable: false,
+      data: { label: z.label, color: z.color },
+    }));
+
+    const objectNodes: Node[] = graph.nodes.map((n) => {
+      const accent = colors[n.category] ?? '#0A64C8';
+      const matchesFind = !q || n.title.toLowerCase().includes(q) || n.key.toLowerCase().includes(q);
+      return {
         id: n.objectId,
         data: {
           label: (
-            <>
-              <strong>{n.title}</strong>
-              <small>{n.key}</small>
-            </>
+            <div className="ash-topo-node" style={{ borderColor: accent, opacity: matchesFind ? 1 : 0.35 }}>
+              <span
+                className="ash-node-icon"
+                style={{ background: `${accent}18`, color: accent, border: `1px solid ${accent}44` }}
+                aria-hidden="true"
+              >
+                {catGlyph[n.category] ?? 'ND'}
+              </span>
+              <span className="ash-node-body">
+                <span className="ash-node-title">{n.title}</span>
+                <span className="ash-node-sub">{n.key}</span>
+                <span className="ash-node-mode">{s.logicalMode}</span>
+              </span>
+            </div>
           ),
         },
         position: { x: n.x, y: n.y },
+        sourcePosition: Position.Right,
+        targetPosition: Position.Left,
         selected: n.objectId === selectedId,
-        style: { borderColor: colors[n.category] ?? '#7daeff' },
+        style: {
+          border: 'none',
+          background: 'transparent',
+          padding: 0,
+          width: 'auto',
+          boxShadow: 'none',
+        },
         ariaLabel: `${n.title}, ${n.key}`,
-      })),
-    [graph.nodes, selectedId],
-  );
+      };
+    });
+
+    return [...zoneNodes, ...objectNodes];
+  }, [graph.zones, graph.nodes, selectedId, findTerm, editable, busy, s.logicalMode]);
+
   const edges: Edge[] = useMemo(
     () =>
-      graph.edges.map((e) => ({
-        id: e.relationshipId,
-        source: e.sourceId,
-        target: e.targetId,
-        label: e.type,
-        selected: e.relationshipId === selectedEdge,
-        animated: motion && e.style === 'animated',
-        markerEnd: { type: MarkerType.ArrowClosed, color: colors[e.category] ?? '#7daeff' },
-        style: {
-          stroke: colors[e.category] ?? '#7daeff',
-          strokeWidth: 2,
-          strokeDasharray: e.style === 'dashed' ? '7 5' : undefined,
-        },
-      })),
-    [graph.edges, motion, selectedEdge],
+      graph.edges
+        .filter((e) => !flowFilter || e.category === flowFilter)
+        .map((e) => {
+          const stroke = colors[e.category] ?? '#0A64C8';
+          return {
+            id: e.relationshipId,
+            type: 'smoothstep',
+            source: e.sourceId,
+            target: e.targetId,
+            label: e.type,
+            selected: e.relationshipId === selectedEdge,
+            animated: motion && e.style === 'animated',
+            markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
+            style: {
+              stroke,
+              strokeWidth: e.relationshipId === selectedEdge ? 3 : 2,
+              strokeDasharray: e.style === 'dashed' ? '7 5' : undefined,
+            },
+          };
+        }),
+    [graph.edges, flowFilter, motion, selectedEdge],
   );
 
   async function run(operation: () => Promise<void>) {
@@ -342,11 +427,35 @@ function BuilderWorkspace({
       setBusy(false);
     }
   }
+
   function change(next: Graph) {
+    setPast((prev) => [...prev.slice(-24), graph]);
+    setFuture([]);
     setGraph(next);
     setDirty(true);
     publishKey.current = null;
   }
+
+  function undo() {
+    if (past.length === 0 || !editable) return;
+    const previous = past[past.length - 1];
+    setPast((prev) => prev.slice(0, -1));
+    setFuture((prev) => [graph, ...prev.slice(0, 24)]);
+    setGraph(previous);
+    setDirty(true);
+    publishKey.current = null;
+  }
+
+  function redo() {
+    if (future.length === 0 || !editable) return;
+    const next = future[0];
+    setFuture((prev) => prev.slice(1));
+    setPast((prev) => [...prev.slice(-24), graph]);
+    setGraph(next);
+    setDirty(true);
+    publishKey.current = null;
+  }
+
   function add(
     object: CatalogObjectSummary,
     x = 40 + (graph.nodes.length % 4) * 230,
@@ -370,16 +479,38 @@ function BuilderWorkspace({
     setSelectedId(object.id);
     setUsed(null);
   }
+
+  function addZone(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const label = newZoneLabel.trim();
+    if (!editable || !label) return;
+    const existingCount = graph.zones?.length ?? 0;
+    const zone: BuilderZoneDto = {
+      id: `z-${crypto.randomUUID().slice(0, 8)}`,
+      label: label.toUpperCase(),
+      x: 40 + (existingCount % 3) * 320,
+      y: 40 + Math.floor(existingCount / 3) * 240,
+      width: 300,
+      height: 210,
+      color: '#0A64C8',
+    };
+    change({ ...graph, zones: [...(graph.zones ?? []), zone] });
+    setNewZoneLabel('');
+  }
+
   function choose(nextId: string, nextView: string) {
     if (dirty && !confirm(t.discard)) return;
     if (nextId === id && nextView === view) return;
     setHistory([]);
     setVersion(null);
     setGraph(empty);
+    setPast([]);
+    setFuture([]);
     setError('');
     setId(nextId);
     setView(nextView);
   }
+
   async function createDiagram(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (dirty && !confirm(t.discard)) return;
@@ -400,6 +531,7 @@ function BuilderWorkspace({
       form.reset();
     });
   }
+
   async function createObject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!diagram) return;
@@ -422,6 +554,7 @@ function BuilderWorkspace({
       form.reset();
     });
   }
+
   async function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!diagram || !source || !target || source === target) return;
@@ -469,26 +602,36 @@ function BuilderWorkspace({
       setSelectedEdge(relationship.id);
     });
   }
+
   async function save() {
     if (!version) return;
     await run(async () => {
+      const draftPayload: {
+        placements: { objectId: string; x: number; y: number }[];
+        links: { relationshipId: string; style: Style }[];
+        zones?: BuilderZoneDto[];
+      } = {
+        placements: graph.nodes.map(({ objectId, x, y }) => ({ objectId, x, y })),
+        links: graph.edges.map(({ relationshipId, style }) => ({ relationshipId, style })),
+      };
+      if ((graph.zones?.length ?? 0) > 0) {
+        draftPayload.zones = graph.zones;
+      }
       const result = await request<Version>(`${base}/draft`, user, {
         method: 'PUT',
         body: JSON.stringify({
           version: version.version,
-          draft: {
-            placements: graph.nodes.map(({ objectId, x, y }) => ({ objectId, x, y })),
-            links: graph.edges.map(({ relationshipId, style }) => ({ relationshipId, style })),
-          },
+          draft: draftPayload,
         }),
       });
       setVersion(result);
-      setGraph(result.graph);
+      setGraph({ ...result.graph, zones: result.graph.zones ?? [] });
       setDirty(false);
       setStatus(t.saved);
       publishKey.current = null;
     });
   }
+
   async function transition(action: 'submit' | 'approve' | 'publish') {
     if (!version || dirty) return;
     await run(async () => {
@@ -510,6 +653,7 @@ function BuilderWorkspace({
       setStatus(`${result.state} · ${t.release} ${result.version}`);
     });
   }
+
   async function autoLayout() {
     await run(async () => {
       const { default: ELK } = await import('elkjs/lib/elk.bundled.js');
@@ -521,7 +665,7 @@ function BuilderWorkspace({
           'elk.spacing.nodeNode': '48',
           'elk.layered.spacing.nodeNodeBetweenLayers': '110',
         },
-        children: graph.nodes.map((node) => ({ id: node.objectId, width: 175, height: 64 })),
+        children: graph.nodes.map((node) => ({ id: node.objectId, width: 210, height: 80 })),
         edges: graph.edges.map((item) => ({
           id: item.relationshipId,
           sources: [item.sourceId],
@@ -545,6 +689,15 @@ function BuilderWorkspace({
     const matches = `${item.objectKey} ${item.title}`.toLowerCase().includes(search.toLowerCase());
     return matches && !graph.nodes.some((node) => node.objectId === item.id);
   });
+
+  const flowChips = [
+    { key: 'access', label: s.flowAccess, color: colors.access },
+    { key: 'auth', label: s.flowAuth, color: colors.auth },
+    { key: 'api', label: s.flowApi, color: colors.api },
+    { key: 'events', label: s.flowEvents, color: colors.events },
+    { key: 'data', label: s.flowData, color: colors.data },
+  ];
+
   return (
     <main id="builder-content">
       <section className="panel builder-toolbar" aria-label={t.diagram}>
@@ -614,21 +767,21 @@ function BuilderWorkspace({
         )}
       </section>
       {error && (
-        <p className="banner banner-error" role="alert">
+        <p className="banner banner-error" role="alert" style={{ marginTop: 10 }}>
           {error}
         </p>
       )}
       {status && (
-        <p className="banner banner-ok" role="status">
+        <p className="banner banner-ok" role="status" style={{ marginTop: 10 }}>
           {status}
         </p>
       )}
-      {!id && <p>{t.firstDiagram}</p>}
+      {!id && <p style={{ marginTop: 12 }}>{t.firstDiagram}</p>}
       {version && (
-        <div className="builder-grid">
+        <div className={`builder-grid${editable ? ' with-palette' : ''}`}>
           {editable && (
             <aside className="panel builder-sidebar">
-              <h2>{t.catalog}</h2>
+              <h2>{s.reuseStripTitle}</h2>
               <label>
                 {t.search}
                 <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -648,7 +801,7 @@ function BuilderWorkspace({
                       aria-label={`${t.add} ${item.title}`}
                     >
                       <strong>{item.title}</strong>
-                      <small>{item.objectKey}</small>
+                      <small className="obj-key">{item.objectKey}</small>
                     </button>
                   </li>
                 ))}
@@ -679,56 +832,150 @@ function BuilderWorkspace({
                   </button>
                 </form>
               </details>
+              <details>
+                <summary>{s.addZone}</summary>
+                <form onSubmit={addZone}>
+                  <label>
+                    {s.zoneName}
+                    <input
+                      value={newZoneLabel}
+                      onChange={(e) => setNewZoneLabel(e.target.value)}
+                      placeholder="SERVICE LAYER"
+                      maxLength={120}
+                      required
+                    />
+                  </label>
+                  <button type="submit" disabled={busy} data-testid="add-zone-btn">
+                    + {s.addZone}
+                  </button>
+                </form>
+                {(graph.zones?.length ?? 0) > 0 && (
+                  <ul className="odetail-list">
+                    {(graph.zones ?? []).map((z) => (
+                      <li key={z.id} className="rel-item">
+                        <span>{z.label}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            change({
+                              ...graph,
+                              zones: (graph.zones ?? []).filter((item) => item.id !== z.id),
+                            })
+                          }
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </details>
             </aside>
           )}
-          <section className="panel builder-center" aria-label={t.title}>
-            <div className="builder-toolbar">
-              <strong>
-                {
-                  { Draft: t.draft, InReview: t.inReview, Approved: t.approved, Published: t.published }[
-                    version.state
-                  ]
-                }{' '}
-                · {version.version}
-              </strong>
-              {dirty && <span role="status">{t.lastEdit}</span>}
-              {editable && (
-                <>
-                  <button type="button" disabled={!dirty || busy} onClick={save}>
-                    {t.save}
-                  </button>
-                  <button type="button" disabled={busy || !graph.nodes.length} onClick={autoLayout}>
-                    {t.layout}
-                  </button>
-                  {diagram?.fourEyes && version.state === 'Draft' && (
-                    <button type="button" disabled={busy || dirty} onClick={() => transition('submit')}>
-                      {t.submit}
+          <section className="panel" aria-label={t.title}>
+            <div className="builder-toolbar" style={{ justifyContent: 'space-between' }}>
+              <div className="inline-row">
+                <span className="ash-badge">
+                  {
+                    { Draft: t.draft, InReview: t.inReview, Approved: t.approved, Published: t.published }[
+                      version.state
+                    ]
+                  }{' '}
+                  · {version.version}
+                </span>
+                {dirty && (
+                  <span role="status" className="ash-badge ash-badge-warn">
+                    {t.lastEdit}
+                  </span>
+                )}
+              </div>
+              <div className="inline-row">
+                {editable && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={past.length === 0 || busy}
+                      onClick={undo}
+                      data-testid="undo-btn"
+                    >
+                      ↶ {s.undo}
                     </button>
-                  )}
-                  {version.canApprove && (
-                    <button type="button" disabled={busy || dirty} onClick={() => transition('approve')}>
-                      {t.approve}
+                    <button
+                      type="button"
+                      disabled={future.length === 0 || busy}
+                      onClick={redo}
+                      data-testid="redo-btn"
+                    >
+                      ↷ {s.redo}
                     </button>
-                  )}
-                  {(!diagram?.fourEyes || version.state === 'Approved') && (
-                    <button type="button" disabled={busy || dirty} onClick={() => transition('publish')}>
-                      {t.publish}
+                    <button type="button" className="btn-primary" disabled={!dirty || busy} onClick={save}>
+                      {t.save}
                     </button>
-                  )}
-                </>
-              )}
+                    <button type="button" disabled={busy || !graph.nodes.length} onClick={autoLayout}>
+                      {t.layout}
+                    </button>
+                    {diagram?.fourEyes && version.state === 'Draft' && (
+                      <button type="button" disabled={busy || dirty} onClick={() => transition('submit')}>
+                        {t.submit}
+                      </button>
+                    )}
+                    {version.canApprove && (
+                      <button type="button" disabled={busy || dirty} onClick={() => transition('approve')}>
+                        {t.approve}
+                      </button>
+                    )}
+                    {(!diagram?.fourEyes || version.state === 'Approved') && (
+                      <button type="button" disabled={busy || dirty} onClick={() => transition('publish')}>
+                        {t.publish}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
-            <div className="builder-toolbar">
-              <p className="muted">{t.legend}</p>
-              <button type="button" aria-pressed={motion} onClick={() => setMotion(!motion)}>
-                {t.animate}
-              </button>
+
+            <div className="builder-toolbar" style={{ marginTop: 10, justifyContent: 'space-between' }}>
+              <fieldset className="ash-flow-chips" aria-label={s.trafficFlows}>
+                {flowChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    className="ash-flow-chip"
+                    aria-pressed={flowFilter === chip.key}
+                    onClick={() => setFlowFilter((prev) => (prev === chip.key ? '' : chip.key))}
+                  >
+                    <span className="ash-flow-swatch" style={{ background: chip.color }} aria-hidden="true" />
+                    {chip.label}
+                  </button>
+                ))}
+                {flowFilter && (
+                  <button type="button" className="ash-flow-chip" onClick={() => setFlowFilter('')}>
+                    {s.showAllFlows}
+                  </button>
+                )}
+              </fieldset>
+
+              <div className="inline-row">
+                <input
+                  type="search"
+                  value={findTerm}
+                  onChange={(e) => setFindTerm(e.target.value)}
+                  placeholder={s.findOnDiagram}
+                  aria-label={s.findOnDiagram}
+                  style={{ width: 170 }}
+                />
+                <button type="button" aria-pressed={motion} onClick={() => setMotion(!motion)}>
+                  {t.animate}
+                </button>
+              </div>
             </div>
-            <div className="builder-canvas">
+
+            <div className="builder-canvas ash-graph-canvas">
               <ReactFlow
                 nodes={nodes}
                 edges={edges}
-                colorMode="dark"
+                nodeTypes={BUILDER_NODE_TYPES}
+                colorMode={theme}
                 fitView
                 snapToGrid
                 snapGrid={[20, 20]}
@@ -737,12 +984,15 @@ function BuilderWorkspace({
                 nodesConnectable={editable && !busy}
                 deleteKeyCode={null}
                 onNodeClick={(_, node) => {
+                  if (node.id.startsWith('zone:')) return;
                   setSelectedId(node.id);
                   setUsed(null);
                 }}
                 onEdgeClick={(_, item) => setSelectedEdge(item.id)}
                 onNodesChange={(changes) => {
-                  const selectedNode = changes.find((item) => item.type === 'select' && item.selected);
+                  const selectedNode = changes.find(
+                    (item) => item.type === 'select' && item.selected && !item.id.startsWith('zone:'),
+                  );
                   if (selectedNode && selectedNode.type === 'select' && selectedNode.id !== selectedId) {
                     setSelectedId(selectedNode.id);
                     setUsed(null);
@@ -756,6 +1006,10 @@ function BuilderWorkspace({
                     change({
                       ...graph,
                       nodes: graph.nodes.map((item) => ({ ...item, ...positions.get(item.objectId) })),
+                      zones: (graph.zones ?? []).map((z) => {
+                        const pos = positions.get(`zone:${z.id}`);
+                        return pos ? { ...z, x: pos.x, y: pos.y } : z;
+                      }),
                     });
                   }
                 }}
@@ -766,6 +1020,7 @@ function BuilderWorkspace({
                   }
                 }}
                 onConnect={(connection) => {
+                  if (connection.source.startsWith('zone:') || connection.target.startsWith('zone:')) return;
                   setSource(connection.source);
                   setTarget(connection.target);
                 }}
@@ -829,8 +1084,8 @@ function BuilderWorkspace({
               </form>
             )}
           </section>
-          <aside className="panel builder-sidebar">
-            <h2>{t.details}</h2>
+          <aside className="ash-drawer builder-sidebar" aria-label={s.objectDetailsDrawer}>
+            <h2>{s.objectDetailsDrawer}</h2>
             <label>
               {t.details}
               <select
@@ -850,140 +1105,193 @@ function BuilderWorkspace({
             </label>
             {selected && (
               <>
-                <strong>{selected.title}</strong>
-                <small>{selected.key}</small>
+                <div>
+                  <span className="eyebrow">{selected.category}</span>
+                  <strong>{selected.title}</strong>
+                  <small className="obj-key">{selected.key}</small>
+                </div>
+
+                <div className="inline-row">
+                  <a
+                    href={`/object-detail?id=${encodeURIComponent(selected.objectId)}&user=${encodeURIComponent(user)}&from=builder`}
+                    className="btn-primary"
+                    style={{
+                      textDecoration: 'none',
+                      padding: '7px 12px',
+                      borderRadius: 8,
+                      fontSize: '0.82rem',
+                    }}
+                    data-testid="builder-open-detail"
+                  >
+                    {t.openDetailedView}
+                  </a>
+                  <a
+                    href={`/enterprise-map?focus=${encodeURIComponent(selected.objectId)}&user=${encodeURIComponent(user)}`}
+                    style={{
+                      textDecoration: 'none',
+                      padding: '7px 10px',
+                      borderRadius: 8,
+                      fontSize: '0.82rem',
+                      border: '1px solid var(--line)',
+                    }}
+                  >
+                    {messages.map.exploreDependencies}
+                  </a>
+                </div>
+
                 {selectedDetails?.object.id === selected.objectId && (
-                  <section aria-label={t.catalogDetails}>
-                    <p className="muted">{selectedDetails.description}</p>
-                    <dl>
-                      <dt>{t.classification}</dt>
-                      <dd>{selectedDetails.object.classification}</dd>
-                      <dt>{t.owner}</dt>
-                      <dd>{selectedDetails.object.ownerTeam}</dd>
-                    </dl>
-                  </section>
+                  <details className="ash-accordion" open>
+                    <summary>{t.catalogDetails}</summary>
+                    <section aria-label={t.catalogDetails} style={{ marginTop: 8 }}>
+                      <p className="muted" style={{ marginTop: 0 }}>
+                        {selectedDetails.description}
+                      </p>
+                      <dl>
+                        <dt>{t.classification}</dt>
+                        <dd>{selectedDetails.object.classification}</dd>
+                        <dt>{t.owner}</dt>
+                        <dd>{selectedDetails.object.ownerTeam}</dd>
+                      </dl>
+                    </section>
+                  </details>
                 )}
-                {editable && (
-                  <>
-                    {(['x', 'y'] as const).map((axis) => (
-                      <label key={axis}>
-                        {axis === 'x' ? t.positionX : t.positionY}
-                        <input
-                          type="number"
-                          value={Math.round(selected[axis])}
-                          onChange={(event) => {
-                            const coordinate = event.target.valueAsNumber;
-                            if (Number.isFinite(coordinate))
-                              change({
-                                ...graph,
-                                nodes: graph.nodes.map((item) =>
-                                  item === selected ? { ...item, [axis]: coordinate } : item,
-                                ),
-                              });
-                          }}
-                        />
-                      </label>
-                    ))}
+
+                <details className="ash-accordion" open>
+                  <summary>
+                    {t.whereUsed} {used ? `(${used.length})` : ''}
+                  </summary>
+                  <div style={{ marginTop: 8 }}>
                     <button
                       type="button"
-                      onClick={() => {
-                        change({
-                          nodes: graph.nodes.filter((item) => item !== selected),
-                          edges: graph.edges.filter(
-                            (item) =>
-                              item.sourceId !== selected.objectId && item.targetId !== selected.objectId,
-                          ),
-                        });
-                        setSelectedId('');
-                      }}
+                      onClick={() =>
+                        run(async () => {
+                          const ids = await request<string[]>(
+                            `/api/v1/objects/${selected.objectId}/where-used`,
+                            user,
+                          );
+                          setUsed(diagrams.filter((item) => ids.includes(item.id)));
+                        })
+                      }
                     >
-                      {t.remove}
+                      {t.whereUsed}
                     </button>
-                  </>
-                )}
-                <a
-                  href={`/object-detail?id=${encodeURIComponent(selected.objectId)}&user=${encodeURIComponent(user)}&from=builder`}
-                  className="pill"
-                  data-testid="builder-open-detail"
-                >
-                  {t.openDetailedView}
-                </a>
-                <button
-                  type="button"
-                  onClick={() =>
-                    run(async () => {
-                      const ids = await request<string[]>(
-                        `/api/v1/objects/${selected.objectId}/where-used`,
-                        user,
-                      );
-                      setUsed(diagrams.filter((item) => ids.includes(item.id)));
-                    })
-                  }
-                >
-                  {t.whereUsed}
-                </button>
-                {used &&
-                  (used.length ? (
-                    <ul>
-                      {used.map((item) => (
-                        <li key={item.id}>
-                          <button
-                            type="button"
-                            onClick={() => choose(item.id, item.canEdit ? 'draft' : 'published')}
-                          >
-                            {item.title}
-                          </button>
-                        </li>
+                    {used &&
+                      (used.length ? (
+                        <ul className="odetail-list">
+                          {used.map((item) => (
+                            <li key={item.id}>
+                              <button
+                                type="button"
+                                className="ash-dep-pill"
+                                onClick={() => choose(item.id, item.canEdit ? 'draft' : 'published')}
+                              >
+                                {item.title}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="muted">{t.none}</p>
                       ))}
-                    </ul>
-                  ) : (
-                    <p>{t.none}</p>
-                  ))}
+                  </div>
+                </details>
+
+                {editable && (
+                  <details className="ash-accordion" open>
+                    <summary>
+                      {t.positionX} / {t.positionY}
+                    </summary>
+                    <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+                      {(['x', 'y'] as const).map((axis) => (
+                        <label key={axis}>
+                          {axis === 'x' ? t.positionX : t.positionY}
+                          <input
+                            type="number"
+                            value={Math.round(selected[axis])}
+                            onChange={(event) => {
+                              const coordinate = event.target.valueAsNumber;
+                              if (Number.isFinite(coordinate))
+                                change({
+                                  ...graph,
+                                  nodes: graph.nodes.map((item) =>
+                                    item === selected ? { ...item, [axis]: coordinate } : item,
+                                  ),
+                                });
+                            }}
+                          />
+                        </label>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          change({
+                            ...graph,
+                            nodes: graph.nodes.filter((item) => item !== selected),
+                            edges: graph.edges.filter(
+                              (item) =>
+                                item.sourceId !== selected.objectId && item.targetId !== selected.objectId,
+                            ),
+                          });
+                          setSelectedId('');
+                        }}
+                      >
+                        {t.remove}
+                      </button>
+                    </div>
+                  </details>
+                )}
               </>
             )}
             {editable && graph.edges.length > 0 && (
-              <label>
-                {t.selectedEdge}
-                <select value={selectedEdge} onChange={(event) => setSelectedEdge(event.target.value)}>
-                  <option value="">{t.selectedEdge}</option>
-                  {graph.edges.map((item) => (
-                    <option key={item.relationshipId} value={item.relationshipId}>
-                      {item.type} · {graph.nodes.find((node) => node.objectId === item.sourceId)?.key} →{' '}
-                      {graph.nodes.find((node) => node.objectId === item.targetId)?.key}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {editable && edge && (
-              <>
-                <label>
-                  {t.flowStyle}
-                  <select
-                    value={edge.style}
-                    onChange={(event) => {
-                      const style = styles.find((value) => value === event.target.value);
-                      if (style)
-                        change({
-                          ...graph,
-                          edges: graph.edges.map((item) => (item === edge ? { ...item, style } : item)),
-                        });
-                    }}
-                  >
-                    {styles.map((style) => (
-                      <option key={style} value={style}>
-                        {t[style]}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => change({ ...graph, edges: graph.edges.filter((item) => item !== edge) })}
-                >
-                  {t.removeEdge}
-                </button>
-              </>
+              <details className="ash-accordion" open>
+                <summary>{t.selectedEdge}</summary>
+                <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+                  <label>
+                    {t.selectedEdge}
+                    <select value={selectedEdge} onChange={(event) => setSelectedEdge(event.target.value)}>
+                      <option value="">{t.selectedEdge}</option>
+                      {graph.edges.map((item) => (
+                        <option key={item.relationshipId} value={item.relationshipId}>
+                          {item.type} · {graph.nodes.find((node) => node.objectId === item.sourceId)?.key} →{' '}
+                          {graph.nodes.find((node) => node.objectId === item.targetId)?.key}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {edge && (
+                    <>
+                      <label>
+                        {t.flowStyle}
+                        <select
+                          value={edge.style}
+                          onChange={(event) => {
+                            const style = styles.find((value) => value === event.target.value);
+                            if (style)
+                              change({
+                                ...graph,
+                                edges: graph.edges.map((item) => (item === edge ? { ...item, style } : item)),
+                              });
+                          }}
+                        >
+                          {styles.map((style) => (
+                            <option key={style} value={style}>
+                              {t[style]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          change({ ...graph, edges: graph.edges.filter((item) => item !== edge) })
+                        }
+                      >
+                        {t.removeEdge}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </details>
             )}
           </aside>
         </div>

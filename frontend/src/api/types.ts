@@ -334,3 +334,96 @@ export interface ScopedObjectDetailDto {
   consumedApis: ApiContractDto[];
   publishedDiagrams: NodeProvenanceDto[];
 }
+
+export interface BuilderZoneDto {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color?: string | null;
+}
+
+export interface PortfolioPreviewNodeDto {
+  objectId: string;
+  objectKey: string;
+  title: string;
+  category: string;
+}
+
+export interface PortfolioDomainCardDto {
+  diagramId: string;
+  title: string;
+  workspaceId: string;
+  workspaceKey: string;
+  workspaceName: string;
+  releaseId: string;
+  releaseVersion: number;
+  publishedAtUtc: string;
+  nodeCount: number;
+  edgeCount: number;
+  zoneCount: number;
+  canEdit: boolean;
+  previewNodes: PortfolioPreviewNodeDto[];
+}
+
+export interface BrowseCategoryCountDto {
+  categoryKey: string;
+  count: number;
+}
+
+export interface PortfolioAuditItemDto {
+  id: string;
+  actorId: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  outcome: string;
+  detailsRedacted: string;
+  occurredAtUtc: string;
+}
+
+export interface PortfolioOverviewDto {
+  publishedDiagramCount: number;
+  canonicalObjectCount: number;
+  apiContractCount: number;
+  ownershipTeamCount: number;
+  domains: PortfolioDomainCardDto[];
+  browseCategories: BrowseCategoryCountDto[];
+  recentChanges: PortfolioAuditItemDto[];
+}
+
+export interface GlobalSearchObjectHitDto {
+  id: string;
+  objectKey: string;
+  title: string;
+  objectTypeKey: string;
+  category: string;
+  workspaceKey: string;
+  ownerTeam: string;
+}
+
+export interface GlobalSearchDiagramHitDto {
+  id: string;
+  title: string;
+  workspaceKey: string;
+  activeRelease: string | null;
+  canEdit: boolean;
+}
+
+export interface GlobalSearchApiHitDto {
+  id: string;
+  apiKey: string;
+  name: string;
+  protocol: string;
+  endpointPattern: string;
+  providerObjectId: string;
+  providerObjectKey: string;
+}
+
+export interface GlobalSearchResultDto {
+  objects: GlobalSearchObjectHitDto[];
+  diagrams: GlobalSearchDiagramHitDto[];
+  apis: GlobalSearchApiHitDto[];
+}

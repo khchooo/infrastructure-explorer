@@ -8,14 +8,14 @@ import type {
   RelationshipTypeDto,
   WorkspaceDto,
 } from './api/types';
-import { LocaleSwitcher, useLocale } from './i18n/locales';
+import { AppShell } from './components/AppShell';
+import { useLocale } from './i18n/locales';
 
 const CLASSIFICATION_OPTIONS = ['Internal', 'Restricted', 'HighlyRestricted'] as const;
 
 export default function App() {
-  const { locale, setLocale, messages } = useLocale();
+  const { messages } = useLocale();
   const en = messages.catalog;
-  const tc = messages.common;
   const [identities, setIdentities] = useState<DevIdentitySummary[]>([]);
   const [activeUserId, setActiveUserId] = useState<string>('');
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
@@ -336,61 +336,42 @@ export default function App() {
   const activeIdentity = identities.find((i) => i.userId === activeUserId);
 
   return (
-    <div className="app-shell">
-      <a className="skip-link" href="#catalog-content">
-        {en.skipToCatalog}
-      </a>
-      <header className="topbar">
-        <nav className="inline-row" aria-label={tc.navPrimary}>
-          <a href="/builder">{messages.builder.title}</a>
-          <a href="/enterprise-map">{messages.map.title}</a>
-          <a href="/object-detail">{tc.objectDetail}</a>
-        </nav>
-        <div className="brand">
+    <AppShell
+      activePath="/catalog"
+      breadcrumb={messages.shell.navObjectLibrary}
+      skipToId="catalog-content"
+      skipLabel={en.skipToCatalog}
+      identities={identities}
+      user={activeUserId}
+      onUserChange={(nextUser) => {
+        ++objectRequest.current;
+        ++detailRequest.current;
+        setRevealSensitive(false);
+        setObjects([]);
+        setDetail(null);
+        setSelectedId(null);
+        currentIdentity.current = nextUser;
+        setActiveUserId(nextUser);
+      }}
+      extraTopControls={
+        <button
+          type="button"
+          data-testid="sensitive-toggle"
+          aria-pressed={revealSensitive}
+          className={revealSensitive ? 'btn-sensitive-on' : ''}
+          onClick={handleToggleSensitive}
+        >
+          {revealSensitive ? en.sensitiveToggleOn : en.sensitiveToggleOff}
+        </button>
+      }
+    >
+      <section className="ash-hero">
+        <div>
+          <span className="eyebrow">{en.architectureModePill}</span>
           <h1>{en.appTitle}</h1>
-          <small>{en.appSubtitle}</small>
+          <p>{en.appSubtitle}</p>
         </div>
-
-        <div className="topbar-controls">
-          <LocaleSwitcher locale={locale} onChange={setLocale} label={tc.languageLabel} />
-          <span className="pill">{en.architectureModePill}</span>
-          <span className="pill pill-warn">{en.syntheticBadge}</span>
-
-          <label className="inline-row" aria-label={en.devIdentityLabel}>
-            <span className="muted">{en.devIdentityLabel}:</span>
-            <select
-              data-testid="dev-identity-select"
-              value={activeUserId}
-              onChange={(e) => {
-                ++objectRequest.current;
-                ++detailRequest.current;
-                setRevealSensitive(false);
-                setObjects([]);
-                setDetail(null);
-                setSelectedId(null);
-                currentIdentity.current = e.target.value;
-                setActiveUserId(e.target.value);
-              }}
-            >
-              {identities.map((id) => (
-                <option key={id.userId} value={id.userId}>
-                  {id.displayName} ({id.userId})
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <button
-            type="button"
-            data-testid="sensitive-toggle"
-            aria-pressed={revealSensitive}
-            className={revealSensitive ? 'btn-sensitive-on' : ''}
-            onClick={handleToggleSensitive}
-          >
-            {revealSensitive ? en.sensitiveToggleOn : en.sensitiveToggleOff}
-          </button>
-        </div>
-      </header>
+      </section>
 
       {errorBanner && (
         <div role="alert" data-testid="error-banner" className="banner banner-error">
@@ -980,6 +961,6 @@ export default function App() {
           )}
         </section>
       </main>
-    </div>
+    </AppShell>
   );
 }

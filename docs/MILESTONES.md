@@ -116,7 +116,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M5 — Object Details, API Catalog, EN/HY/RU UI, and Enterprise AI Agent Reference Product *(Initial Usable Release — Core Complete)*
+### M5 — Object Details, API Catalog, EN/HY/RU UI, and Enterprise AI Agent Reference Product *(Completed in PR #7)*
 - **Goal:** Complete the core usable architecture experience with scoped Object Detail views (internal services, dependencies, provided/consumed APIs), full `EN`/`HY`/`RU` localization (built from scratch since V4 HTML is verified 100% English-only), and the synthetic Enterprise AI Agent reference product.
 - **Dependencies:** `M4` completed; `OQ-11` (localization/terminology scope) confirmed.
 - **Deliverables:**
@@ -131,6 +131,17 @@ To deliver usable internal architecture value quickly without blocking on extern
   - Zero real bank data or external live dependencies exist in the reference product seed.
 - **Exclusions:** Jira Assets/technical debt sync (`M6`), Live Status monitoring connectors (`M7`), corporate OIDC/deployment sign-off (`M8`), and Failure Simulation (`M9`).
 - **Skills:** `frontend-graph-ux`, `backend-api`, `graph-data-model`, `documentation-localization`, `qa-review`.
+
+---
+
+### M5B — Unified ASH Shell, Light/Dark Theme, Topology Zones & 7-Domain Synthetic Portfolio *(Approved UX Parity Extension)*
+- **Goal:** Deliver the unified ASH Corporate Light + Dark design system, 248 px collapsible workspace shell, Global Search (`Ctrl+K`), portfolio overview, 12-category browse view, design tool tabs, presentation zones, undo/redo, orthogonal edges with traffic-flow filters, accordion Object Details inspector, and 7-domain synthetic portfolio backed by real PostgreSQL and server-side RBAC.
+- **Dependencies:** `M5` merged in PR #7 (`fe83b4b`) and owner-approved `DEC-03` dual-theme update.
+- **Deliverables:**
+  - Offline ASH Light (default) + Dark theme (`ash-theme.css`, `theme.tsx`) and unified `AppShell` across all views (`/` Overview, `/architecture`, `/enterprise-map`, `/browse`, `/object-detail`, `/builder`, `/catalog`, `/design-tools`).
+  - Server-authorized `GET /api/v1/portfolio/overview` and `GET /api/v1/search` (`PortfolioService`), plus validated optional `BuilderZone` presentation containers on diagram drafts/releases.
+  - 7-domain idempotent synthetic portfolio seed (`Digital Channels`, `Enterprise AI Agent`, `Payments Switching`, `Core Ledger`, `Enterprise Identity & Access`, `Data Center & DR`, `Jira Data Center`).
+- **Exclusions:** Jira Assets/technical debt & governance records (`M6`), Live Status adapter (`M7`), corporate OIDC/Admin audit UI (`M8`), and Failure Simulation/Presentation Builder (`M9`).
 
 ---
 

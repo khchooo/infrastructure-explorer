@@ -1,6 +1,6 @@
 # Infrastructure Explorer
 
-Internal bank infrastructure catalog, architecture knowledge platform, and interactive architecture map (**`M2`–`M5` Core Architecture Platform**: Object Catalog, Architecture Builder, Enterprise Map & Dependency Explorer, Scoped Object Detail, API Catalog, `EN`/`HY`/`RU` UI, and synthetic Enterprise AI Agent reference product) on **React + TypeScript (Vite)**, **ASP.NET Core (.NET 10 LTS)**, and **PostgreSQL 16+**.
+Internal bank infrastructure catalog, architecture knowledge platform, and interactive architecture map (**`M2`–`M5B` Core Architecture Platform**: Unified ASH Corporate Light/Dark Workspace, Infrastructure Portfolio Overview, 12-Category Browse, Object Library, Architecture Builder with Presentation Zones & Undo/Redo, Enterprise Map & Dependency Explorer, Scoped Object Detail, API Catalog, `EN`/`HY`/`RU` UI, and 7-domain synthetic portfolio including Enterprise AI Agent) on **React + TypeScript (Vite)**, **ASP.NET Core (.NET 10 LTS)**, and **PostgreSQL 16+**.
 
 ## Quick Start (Local / Remote Development)
 

@@ -85,6 +85,36 @@ public static class SyntheticSeedData
     public static readonly Guid ApiAiAuditIngestId = Guid.Parse("77777777-7777-7777-7777-777777777705");
     public static readonly Guid ApiOidcTokenId = Guid.Parse("77777777-7777-7777-7777-777777777706");
 
+    // 7-Domain Synthetic Portfolio Expansion (M5B)
+    public static readonly Guid DiagIdentityId = Guid.Parse("55555555-5555-5555-5555-555555555505");
+    public static readonly Guid DiagDcDrId = Guid.Parse("55555555-5555-5555-5555-555555555506");
+    public static readonly Guid DiagJiraDcId = Guid.Parse("55555555-5555-5555-5555-555555555507");
+    public static readonly Guid RelIdentityV1Id = Guid.Parse("66666666-6666-6666-6666-666666666605");
+    public static readonly Guid RelDcDrV1Id = Guid.Parse("66666666-6666-6666-6666-666666666606");
+    public static readonly Guid RelJiraDcV1Id = Guid.Parse("66666666-6666-6666-6666-666666666607");
+
+    public static readonly Guid ObjGwSsoEdgeId = Guid.Parse("22222222-2222-2222-2222-222222222221");
+    public static readonly Guid ObjDbIdentityDirId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+    public static readonly Guid ObjGwDrFailoverId = Guid.Parse("22222222-2222-2222-2222-222222222223");
+    public static readonly Guid ObjSysDcPrimaryId = Guid.Parse("22222222-2222-2222-2222-222222222224");
+    public static readonly Guid ObjSysDcStandbyId = Guid.Parse("22222222-2222-2222-2222-222222222225");
+    public static readonly Guid ObjDbBackupVaultId = Guid.Parse("22222222-2222-2222-2222-222222222226");
+    public static readonly Guid ObjGwEngProxyId = Guid.Parse("22222222-2222-2222-2222-222222222227");
+    public static readonly Guid ObjAppJiraNode1Id = Guid.Parse("22222222-2222-2222-2222-222222222228");
+    public static readonly Guid ObjAppJiraNode2Id = Guid.Parse("22222222-2222-2222-2222-222222222229");
+    public static readonly Guid ObjDbJiraSharedId = Guid.Parse("22222222-2222-2222-2222-22222222222a");
+
+    public static readonly Guid RelSsoAuthId = Guid.Parse("44444444-4444-4444-4444-444444444421");
+    public static readonly Guid RelAuthDirId = Guid.Parse("44444444-4444-4444-4444-444444444422");
+    public static readonly Guid RelDrPrimaryId = Guid.Parse("44444444-4444-4444-4444-444444444423");
+    public static readonly Guid RelDrStandbyId = Guid.Parse("44444444-4444-4444-4444-444444444424");
+    public static readonly Guid RelPrimaryBackupId = Guid.Parse("44444444-4444-4444-4444-444444444425");
+    public static readonly Guid RelProxyJira1Id = Guid.Parse("44444444-4444-4444-4444-444444444426");
+    public static readonly Guid RelProxyJira2Id = Guid.Parse("44444444-4444-4444-4444-444444444427");
+    public static readonly Guid RelJira1DbId = Guid.Parse("44444444-4444-4444-4444-444444444428");
+    public static readonly Guid RelJira2DbId = Guid.Parse("44444444-4444-4444-4444-444444444429");
+    public static readonly Guid RelJira1AuthId = Guid.Parse("44444444-4444-4444-4444-44444444442a");
+
     private static readonly DateTime SeedTimestamp = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
 
     public static async Task SeedAsync(ExplorerDbContext db, CancellationToken ct = default)
@@ -444,15 +474,23 @@ public static class SyntheticSeedData
                 "Digital Channels Architecture (DIA-CHANNELS-01)",
                 "editor-core",
                 new BuilderDraft(
-                    [new(ObjAppDigitalBankingId, 60, 120), new(ObjSvcAuthTokenId, 380, 120)],
-                    [new(RelDigitalBankingAuthId, "animated")]),
+                    [new(ObjAppDigitalBankingId, 80, 120), new(ObjSvcAuthTokenId, 420, 120)],
+                    [new(RelDigitalBankingAuthId, "animated")],
+                    [
+                        new("zone-ch-channels", "CUSTOMER CHANNELS", 40, 60, 290, 190, "#0A64C8"),
+                        new("zone-ch-identity", "SERVICE LAYER", 380, 60, 290, 190, "#6145A3"),
+                    ]),
                 new BuilderGraph(
                     [
-                        new(ObjAppDigitalBankingId, 60, 120, "APP-DIGITAL-BANKING", "Bambucha Digital Banking", "api", 1, (int)DataClassification.Internal),
-                        new(ObjSvcAuthTokenId, 380, 120, "SVC-AUTH-TOKEN", "Identity Token Service", "auth", 1, (int)DataClassification.Internal),
+                        new(ObjAppDigitalBankingId, 80, 120, "APP-DIGITAL-BANKING", "Bambucha Digital Banking", "api", 1, (int)DataClassification.Internal),
+                        new(ObjSvcAuthTokenId, 420, 120, "SVC-AUTH-TOKEN", "Identity Token Service", "auth", 1, (int)DataClassification.Internal),
                     ],
                     [
                         new(RelDigitalBankingAuthId, ObjAppDigitalBankingId, ObjSvcAuthTokenId, "Depends On", "api", "animated", 1, (int)DataClassification.Internal),
+                    ],
+                    [
+                        new("zone-ch-channels", "CUSTOMER CHANNELS", 40, 60, 290, 190, "#0A64C8"),
+                        new("zone-ch-identity", "SERVICE LAYER", 380, 60, 290, 190, "#6145A3"),
                     ])
             ),
             (
@@ -462,15 +500,23 @@ public static class SyntheticSeedData
                 "Enterprise AI Agent Architecture (DIA-AI-AGENT-01)",
                 "editor-core",
                 new BuilderDraft(
-                    [new(ObjAppAiAgentId, 60, 120), new(ObjSvcAuthTokenId, 380, 120)],
-                    [new(RelAiAgentAuthId, "animated")]),
+                    [new(ObjAppAiAgentId, 80, 120), new(ObjSvcAuthTokenId, 420, 120)],
+                    [new(RelAiAgentAuthId, "animated")],
+                    [
+                        new("zone-ai-gateway", "AI PLATFORM", 40, 60, 290, 190, "#124184"),
+                        new("zone-ai-identity", "IDENTITY & ACCESS", 380, 60, 290, 190, "#6145A3"),
+                    ]),
                 new BuilderGraph(
                     [
-                        new(ObjAppAiAgentId, 60, 120, "APP-AI-AGENT", "Enterprise AI Agent Gateway", "api", 1, (int)DataClassification.Internal),
-                        new(ObjSvcAuthTokenId, 380, 120, "SVC-AUTH-TOKEN", "Identity Token Service", "auth", 1, (int)DataClassification.Internal),
+                        new(ObjAppAiAgentId, 80, 120, "APP-AI-AGENT", "Enterprise AI Agent Gateway", "api", 1, (int)DataClassification.Internal),
+                        new(ObjSvcAuthTokenId, 420, 120, "SVC-AUTH-TOKEN", "Identity Token Service", "auth", 1, (int)DataClassification.Internal),
                     ],
                     [
                         new(RelAiAgentAuthId, ObjAppAiAgentId, ObjSvcAuthTokenId, "Depends On", "api", "animated", 1, (int)DataClassification.Internal),
+                    ],
+                    [
+                        new("zone-ai-gateway", "AI PLATFORM", 40, 60, 290, 190, "#124184"),
+                        new("zone-ai-identity", "IDENTITY & ACCESS", 380, 60, 290, 190, "#6145A3"),
                     ])
             ),
             (
@@ -480,15 +526,23 @@ public static class SyntheticSeedData
                 "Payments Switching Architecture (DIA-PAYMENTS-01)",
                 "editor-payments",
                 new BuilderDraft(
-                    [new(ObjAppPaymentSwitchId, 60, 120), new(ObjSvcAuthTokenId, 380, 120)],
-                    [new(RelPaymentSwitchAuthId, "animated")]),
+                    [new(ObjAppPaymentSwitchId, 80, 120), new(ObjSvcAuthTokenId, 420, 120)],
+                    [new(RelPaymentSwitchAuthId, "animated")],
+                    [
+                        new("zone-pay-core", "PAYMENT SWITCHING", 40, 60, 290, 190, "#087B83"),
+                        new("zone-pay-auth", "SHARED IDENTITY", 380, 60, 290, 190, "#6145A3"),
+                    ]),
                 new BuilderGraph(
                     [
-                        new(ObjAppPaymentSwitchId, 60, 120, "APP-PAYMENT-SWITCH", "Bambucha Payment Switch", "api", 1, (int)DataClassification.Internal),
-                        new(ObjSvcAuthTokenId, 380, 120, "SVC-AUTH-TOKEN", "Identity Token Service", "auth", 1, (int)DataClassification.Internal),
+                        new(ObjAppPaymentSwitchId, 80, 120, "APP-PAYMENT-SWITCH", "Bambucha Payment Switch", "api", 1, (int)DataClassification.Internal),
+                        new(ObjSvcAuthTokenId, 420, 120, "SVC-AUTH-TOKEN", "Identity Token Service", "auth", 1, (int)DataClassification.Internal),
                     ],
                     [
                         new(RelPaymentSwitchAuthId, ObjAppPaymentSwitchId, ObjSvcAuthTokenId, "Authenticates Via", "auth", "animated", 1, (int)DataClassification.Internal),
+                    ],
+                    [
+                        new("zone-pay-core", "PAYMENT SWITCHING", 40, 60, 290, 190, "#087B83"),
+                        new("zone-pay-auth", "SHARED IDENTITY", 380, 60, 290, 190, "#6145A3"),
                     ])
             ),
             (
@@ -498,19 +552,523 @@ public static class SyntheticSeedData
                 "Core Ledger Data Architecture (DIA-CORE-LEDGER-01)",
                 "editor-core",
                 new BuilderDraft(
-                    [new(ObjAppDigitalBankingId, 60, 120), new(ObjDbLedgerCoreId, 380, 120)],
-                    [new(RelDigitalBankingLedgerId, "solid")]),
+                    [new(ObjAppDigitalBankingId, 80, 120), new(ObjDbLedgerCoreId, 420, 120)],
+                    [new(RelDigitalBankingLedgerId, "solid")],
+                    [
+                        new("zone-ledger-app", "CHANNELS", 40, 60, 290, 190, "#0A64C8"),
+                        new("zone-ledger-db", "BACKEND SYSTEMS", 380, 60, 290, 190, "#A15C0B"),
+                    ]),
                 new BuilderGraph(
                     [
-                        new(ObjAppDigitalBankingId, 60, 120, "APP-DIGITAL-BANKING", "Bambucha Digital Banking", "api", 1, (int)DataClassification.Internal),
-                        new(ObjDbLedgerCoreId, 380, 120, "DB-LEDGER-CORE", "Core Ledger PostgreSQL Cluster", "data", 1, (int)DataClassification.Restricted),
+                        new(ObjAppDigitalBankingId, 80, 120, "APP-DIGITAL-BANKING", "Bambucha Digital Banking", "api", 1, (int)DataClassification.Internal),
+                        new(ObjDbLedgerCoreId, 420, 120, "DB-LEDGER-CORE", "Core Ledger PostgreSQL Cluster", "data", 1, (int)DataClassification.Restricted),
                     ],
                     [
                         new(RelDigitalBankingLedgerId, ObjAppDigitalBankingId, ObjDbLedgerCoreId, "Reads / Writes", "data", "solid", 1, (int)DataClassification.Restricted),
+                    ],
+                    [
+                        new("zone-ledger-app", "CHANNELS", 40, 60, 290, 190, "#0A64C8"),
+                        new("zone-ledger-db", "BACKEND SYSTEMS", 380, 60, 290, 190, "#A15C0B"),
                     ])
             ),
         };
 
+        await UpsertPublishedDiagramsAsync(db, specs, ct);
+    }
+
+    /// <summary>
+    /// Idempotently seeds the 3 additional synthetic portfolio domains (Identity &amp; Access,
+    /// Data Center &amp; DR, and Jira Data Center) to complete the 7-domain portfolio walkthrough.
+    /// </summary>
+    public static async Task SeedPortfolioDomainsAsync(ExplorerDbContext db, CancellationToken ct = default)
+    {
+        var objects = new[]
+        {
+            new CatalogObject
+            {
+                Id = ObjGwSsoEdgeId,
+                ObjectKey = "GW-SSO-EDGE",
+                ObjectTypeId = TypeGatewayId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = ObjSysIdentityId,
+                Title = "Enterprise SSO Edge Gateway",
+                Description = "Synthetic OIDC/SAML ingress reverse proxy terminating workforce and channel authentication.",
+                OwnerTeam = "Identity Platform Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"domain\":\"identity\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjDbIdentityDirId,
+                ObjectKey = "DB-IDENTITY-DIR",
+                ObjectTypeId = TypeDatabaseId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = ObjSysIdentityId,
+                Title = "Enterprise Directory Store",
+                Description = "Synthetic read-replicated directory and realm store backing identity token issuance.",
+                OwnerTeam = "Identity Platform Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"domain\":\"identity\",\"protocol\":\"LDAPS\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjGwDrFailoverId,
+                ObjectKey = "GW-DR-FAILOVER",
+                ObjectTypeId = TypeGatewayId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = null,
+                Title = "Global Traffic Failover Gateway",
+                Description = "Synthetic active/standby routing gateway coordinating planned DC-to-DR traffic switches.",
+                OwnerTeam = "Infrastructure & DR Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"domain\":\"dc-dr\",\"rto\":\"30m\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjSysDcPrimaryId,
+                ObjectKey = "SYS-DC-PRIMARY",
+                ObjectTypeId = TypeSystemId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = null,
+                Title = "Primary Data Center Cluster (DC-1)",
+                Description = "Synthetic primary hosting cluster running active core and channel workloads.",
+                OwnerTeam = "Infrastructure & DR Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"domain\":\"dc-dr\",\"site\":\"DC-1-SYNTH\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjSysDcStandbyId,
+                ObjectKey = "SYS-DC-STANDBY",
+                ObjectTypeId = TypeSystemId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = null,
+                Title = "Disaster Recovery Cluster (DR-2)",
+                Description = "Synthetic warm-standby recovery cluster with periodic synchronous replication checks.",
+                OwnerTeam = "Infrastructure & DR Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"domain\":\"dc-dr\",\"site\":\"DR-2-SYNTH\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjDbBackupVaultId,
+                ObjectKey = "DB-BACKUP-VAULT",
+                ObjectTypeId = TypeDatabaseId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = null,
+                Title = "Immutable Backup & Archive Vault",
+                Description = "Synthetic immutable backup repository storing encrypted point-in-time snapshots.",
+                OwnerTeam = "Storage & Backup Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"domain\":\"dc-dr\",\"retention\":\"90d\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjGwEngProxyId,
+                ObjectKey = "GW-ENG-PROXY",
+                ObjectTypeId = TypeGatewayId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = null,
+                Title = "Engineering Nginx Proxy",
+                Description = "Synthetic internal TLS reverse proxy fronting engineering collaboration nodes.",
+                OwnerTeam = "Developer Platform Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"domain\":\"jira-dc\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjAppJiraNode1Id,
+                ObjectKey = "APP-JIRA-NODE-01",
+                ObjectTypeId = TypeApplicationId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = null,
+                Title = "Jira Data Center Node 01",
+                Description = "Synthetic primary Jira Data Center cluster application node.",
+                OwnerTeam = "Developer Platform Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"domain\":\"jira-dc\",\"node\":\"01\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjAppJiraNode2Id,
+                ObjectKey = "APP-JIRA-NODE-02",
+                ObjectTypeId = TypeApplicationId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = null,
+                Title = "Jira Data Center Node 02",
+                Description = "Synthetic secondary Jira Data Center cluster application node.",
+                OwnerTeam = "Developer Platform Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"domain\":\"jira-dc\",\"node\":\"02\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogObject
+            {
+                Id = ObjDbJiraSharedId,
+                ObjectKey = "DB-JIRA-SHARED",
+                ObjectTypeId = TypeDatabaseId,
+                WorkspaceId = WsCoreId,
+                ParentObjectId = null,
+                Title = "Jira Shared PostgreSQL Store",
+                Description = "Synthetic shared relational database for Jira Data Center cluster nodes.",
+                OwnerTeam = "Database Platform Team",
+                Environment = "Synthetic",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                AttributesJson = "{\"domain\":\"jira-dc\",\"engine\":\"PostgreSQL 16\",\"synthetic\":true}",
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+        };
+
+        var existingObj = await db.CatalogObjects.Select(x => x.Id).ToHashSetAsync(ct);
+        foreach (var obj in objects)
+        {
+            if (!existingObj.Contains(obj.Id))
+            {
+                db.CatalogObjects.Add(obj);
+            }
+        }
+        await db.SaveChangesAsync(ct);
+
+        var rels = new[]
+        {
+            new CatalogRelationship
+            {
+                Id = RelSsoAuthId,
+                RelationshipKey = "REL-ID-001",
+                RelationshipTypeId = RelTypeCallsApiId,
+                SourceObjectId = ObjGwSsoEdgeId,
+                TargetObjectId = ObjSvcAuthTokenId,
+                WorkspaceId = WsCoreId,
+                Protocol = "OIDC-HTTPS",
+                Criticality = "Critical",
+                Purpose = "Forward SSO login and token exchange requests",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelAuthDirId,
+                RelationshipKey = "REL-ID-002",
+                RelationshipTypeId = RelTypeReadsWritesId,
+                SourceObjectId = ObjSvcAuthTokenId,
+                TargetObjectId = ObjDbIdentityDirId,
+                WorkspaceId = WsCoreId,
+                Protocol = "LDAPS",
+                Criticality = "Critical",
+                Purpose = "Directory credential and group lookup",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelDrPrimaryId,
+                RelationshipKey = "REL-DR-001",
+                RelationshipTypeId = RelTypeDependsOnId,
+                SourceObjectId = ObjGwDrFailoverId,
+                TargetObjectId = ObjSysDcPrimaryId,
+                WorkspaceId = WsCoreId,
+                Protocol = "HTTPS",
+                Criticality = "Critical",
+                Purpose = "Active ingress routing to DC-1 primary cluster",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelDrStandbyId,
+                RelationshipKey = "REL-DR-002",
+                RelationshipTypeId = RelTypeDependsOnId,
+                SourceObjectId = ObjGwDrFailoverId,
+                TargetObjectId = ObjSysDcStandbyId,
+                WorkspaceId = WsCoreId,
+                Protocol = "HTTPS",
+                Criticality = "High",
+                Purpose = "Standby failover routing to DR-2 cluster",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelPrimaryBackupId,
+                RelationshipKey = "REL-DR-003",
+                RelationshipTypeId = RelTypeDependsOnId,
+                SourceObjectId = ObjSysDcPrimaryId,
+                TargetObjectId = ObjDbBackupVaultId,
+                WorkspaceId = WsCoreId,
+                Protocol = "S3-TLS",
+                Criticality = "High",
+                Purpose = "Scheduled immutable snapshot archive",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelProxyJira1Id,
+                RelationshipKey = "REL-JIRA-001",
+                RelationshipTypeId = RelTypeCallsApiId,
+                SourceObjectId = ObjGwEngProxyId,
+                TargetObjectId = ObjAppJiraNode1Id,
+                WorkspaceId = WsCoreId,
+                Protocol = "HTTPS",
+                Criticality = "High",
+                Purpose = "Balanced web traffic to Jira Node 01",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelProxyJira2Id,
+                RelationshipKey = "REL-JIRA-002",
+                RelationshipTypeId = RelTypeCallsApiId,
+                SourceObjectId = ObjGwEngProxyId,
+                TargetObjectId = ObjAppJiraNode2Id,
+                WorkspaceId = WsCoreId,
+                Protocol = "HTTPS",
+                Criticality = "High",
+                Purpose = "Balanced web traffic to Jira Node 02",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelJira1DbId,
+                RelationshipKey = "REL-JIRA-003",
+                RelationshipTypeId = RelTypeReadsWritesId,
+                SourceObjectId = ObjAppJiraNode1Id,
+                TargetObjectId = ObjDbJiraSharedId,
+                WorkspaceId = WsCoreId,
+                Protocol = "PostgreSQL-TLS",
+                Criticality = "Critical",
+                Purpose = "Shared Jira cluster persistence",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelJira2DbId,
+                RelationshipKey = "REL-JIRA-004",
+                RelationshipTypeId = RelTypeReadsWritesId,
+                SourceObjectId = ObjAppJiraNode2Id,
+                TargetObjectId = ObjDbJiraSharedId,
+                WorkspaceId = WsCoreId,
+                Protocol = "PostgreSQL-TLS",
+                Criticality = "Critical",
+                Purpose = "Shared Jira cluster persistence",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+            new CatalogRelationship
+            {
+                Id = RelJira1AuthId,
+                RelationshipKey = "REL-JIRA-005",
+                RelationshipTypeId = RelTypeAuthenticatesViaId,
+                SourceObjectId = ObjAppJiraNode1Id,
+                TargetObjectId = ObjSvcAuthTokenId,
+                WorkspaceId = WsCoreId,
+                Protocol = "OIDC-HTTPS",
+                Criticality = "High",
+                Purpose = "SSO sign-in for engineering users",
+                Classification = DataClassification.Internal,
+                Lifecycle = RecordLifecycle.Active,
+                RowVersion = 1,
+                CreatedAtUtc = SeedTimestamp,
+                UpdatedAtUtc = SeedTimestamp,
+            },
+        };
+
+        var existingRel = await db.CatalogRelationships.Select(x => x.Id).ToHashSetAsync(ct);
+        foreach (var rel in rels)
+        {
+            if (!existingRel.Contains(rel.Id))
+            {
+                db.CatalogRelationships.Add(rel);
+            }
+        }
+        await db.SaveChangesAsync(ct);
+
+        var specs = new (Guid DiagramId, Guid ReleaseId, Guid WorkspaceId, string Title, string Editor, BuilderDraft Draft, BuilderGraph Snapshot)[]
+        {
+            (
+                DiagIdentityId,
+                RelIdentityV1Id,
+                WsCoreId,
+                "Enterprise Identity & Access (DIA-IDENTITY-01)",
+                "editor-core",
+                new BuilderDraft(
+                    [new(ObjGwSsoEdgeId, 80, 120), new(ObjSvcAuthTokenId, 400, 120), new(ObjDbIdentityDirId, 720, 120)],
+                    [new(RelSsoAuthId, "animated"), new(RelAuthDirId, "solid")],
+                    [
+                        new("zone-id-edge", "EDGE", 40, 60, 270, 190, "#0A64C8"),
+                        new("zone-id-core", "IDENTITY LAYER", 360, 60, 270, 190, "#6145A3"),
+                        new("zone-id-dir", "DIRECTORY", 680, 60, 270, 190, "#B4232B"),
+                    ]),
+                new BuilderGraph(
+                    [
+                        new(ObjGwSsoEdgeId, 80, 120, "GW-SSO-EDGE", "Enterprise SSO Edge Gateway", "access", 1, (int)DataClassification.Internal),
+                        new(ObjSvcAuthTokenId, 400, 120, "SVC-AUTH-TOKEN", "Identity Token Service", "auth", 1, (int)DataClassification.Internal),
+                        new(ObjDbIdentityDirId, 720, 120, "DB-IDENTITY-DIR", "Enterprise Directory Store", "data", 1, (int)DataClassification.Internal),
+                    ],
+                    [
+                        new(RelSsoAuthId, ObjGwSsoEdgeId, ObjSvcAuthTokenId, "Calls API", "api", "animated", 1, (int)DataClassification.Internal),
+                        new(RelAuthDirId, ObjSvcAuthTokenId, ObjDbIdentityDirId, "Reads / Writes", "data", "solid", 1, (int)DataClassification.Internal),
+                    ],
+                    [
+                        new("zone-id-edge", "EDGE", 40, 60, 270, 190, "#0A64C8"),
+                        new("zone-id-core", "IDENTITY LAYER", 360, 60, 270, 190, "#6145A3"),
+                        new("zone-id-dir", "DIRECTORY", 680, 60, 270, 190, "#B4232B"),
+                    ])
+            ),
+            (
+                DiagDcDrId,
+                RelDcDrV1Id,
+                WsCoreId,
+                "Data Center and Disaster Recovery (DIA-DC-DR-01)",
+                "editor-core",
+                new BuilderDraft(
+                    [new(ObjGwDrFailoverId, 80, 180), new(ObjSysDcPrimaryId, 400, 100), new(ObjSysDcStandbyId, 400, 280), new(ObjDbBackupVaultId, 730, 100)],
+                    [new(RelDrPrimaryId, "animated"), new(RelDrStandbyId, "dashed"), new(RelPrimaryBackupId, "solid")],
+                    [
+                        new("zone-dr-edge", "ROUTING EDGE", 40, 120, 270, 190, "#0A64C8"),
+                        new("zone-dr-dc", "PRIMARY & STANDBY DC", 360, 50, 280, 340, "#124184"),
+                        new("zone-dr-bak", "BACKUP ARCHIVE", 690, 50, 270, 190, "#A15C0B"),
+                    ]),
+                new BuilderGraph(
+                    [
+                        new(ObjGwDrFailoverId, 80, 180, "GW-DR-FAILOVER", "Global Traffic Failover Gateway", "access", 1, (int)DataClassification.Internal),
+                        new(ObjSysDcPrimaryId, 400, 100, "SYS-DC-PRIMARY", "Primary Data Center Cluster (DC-1)", "access", 1, (int)DataClassification.Internal),
+                        new(ObjSysDcStandbyId, 400, 280, "SYS-DC-STANDBY", "Disaster Recovery Cluster (DR-2)", "access", 1, (int)DataClassification.Internal),
+                        new(ObjDbBackupVaultId, 730, 100, "DB-BACKUP-VAULT", "Immutable Backup & Archive Vault", "data", 1, (int)DataClassification.Internal),
+                    ],
+                    [
+                        new(RelDrPrimaryId, ObjGwDrFailoverId, ObjSysDcPrimaryId, "Depends On", "api", "animated", 1, (int)DataClassification.Internal),
+                        new(RelDrStandbyId, ObjGwDrFailoverId, ObjSysDcStandbyId, "Depends On", "api", "dashed", 1, (int)DataClassification.Internal),
+                        new(RelPrimaryBackupId, ObjSysDcPrimaryId, ObjDbBackupVaultId, "Depends On", "data", "solid", 1, (int)DataClassification.Internal),
+                    ],
+                    [
+                        new("zone-dr-edge", "ROUTING EDGE", 40, 120, 270, 190, "#0A64C8"),
+                        new("zone-dr-dc", "PRIMARY & STANDBY DC", 360, 50, 280, 340, "#124184"),
+                        new("zone-dr-bak", "BACKUP ARCHIVE", 690, 50, 270, 190, "#A15C0B"),
+                    ])
+            ),
+            (
+                DiagJiraDcId,
+                RelJiraDcV1Id,
+                WsCoreId,
+                "Jira Data Center (DIA-JIRA-DC-01)",
+                "editor-core",
+                new BuilderDraft(
+                    [new(ObjGwEngProxyId, 80, 180), new(ObjAppJiraNode1Id, 400, 100), new(ObjAppJiraNode2Id, 400, 280), new(ObjDbJiraSharedId, 730, 190), new(ObjSvcAuthTokenId, 730, 360)],
+                    [new(RelProxyJira1Id, "animated"), new(RelProxyJira2Id, "animated"), new(RelJira1DbId, "solid"), new(RelJira2DbId, "solid"), new(RelJira1AuthId, "dashed")],
+                    [
+                        new("zone-jira-edge", "EDGE", 40, 120, 270, 190, "#0A64C8"),
+                        new("zone-jira-cluster", "APPLICATION CLUSTER", 360, 50, 280, 340, "#124184"),
+                        new("zone-jira-data", "SHARED DATA & SSO", 690, 130, 270, 330, "#A15C0B"),
+                    ]),
+                new BuilderGraph(
+                    [
+                        new(ObjGwEngProxyId, 80, 180, "GW-ENG-PROXY", "Engineering Nginx Proxy", "access", 1, (int)DataClassification.Internal),
+                        new(ObjAppJiraNode1Id, 400, 100, "APP-JIRA-NODE-01", "Jira Data Center Node 01", "api", 1, (int)DataClassification.Internal),
+                        new(ObjAppJiraNode2Id, 400, 280, "APP-JIRA-NODE-02", "Jira Data Center Node 02", "api", 1, (int)DataClassification.Internal),
+                        new(ObjDbJiraSharedId, 730, 190, "DB-JIRA-SHARED", "Jira Shared PostgreSQL Store", "data", 1, (int)DataClassification.Internal),
+                        new(ObjSvcAuthTokenId, 730, 360, "SVC-AUTH-TOKEN", "Identity Token Service", "auth", 1, (int)DataClassification.Internal),
+                    ],
+                    [
+                        new(RelProxyJira1Id, ObjGwEngProxyId, ObjAppJiraNode1Id, "Calls API", "api", "animated", 1, (int)DataClassification.Internal),
+                        new(RelProxyJira2Id, ObjGwEngProxyId, ObjAppJiraNode2Id, "Calls API", "api", "animated", 1, (int)DataClassification.Internal),
+                        new(RelJira1DbId, ObjAppJiraNode1Id, ObjDbJiraSharedId, "Reads / Writes", "data", "solid", 1, (int)DataClassification.Internal),
+                        new(RelJira2DbId, ObjAppJiraNode2Id, ObjDbJiraSharedId, "Reads / Writes", "data", "solid", 1, (int)DataClassification.Internal),
+                        new(RelJira1AuthId, ObjAppJiraNode1Id, ObjSvcAuthTokenId, "Authenticates Via", "auth", "dashed", 1, (int)DataClassification.Internal),
+                    ],
+                    [
+                        new("zone-jira-edge", "EDGE", 40, 120, 270, 190, "#0A64C8"),
+                        new("zone-jira-cluster", "APPLICATION CLUSTER", 360, 50, 280, 340, "#124184"),
+                        new("zone-jira-data", "SHARED DATA & SSO", 690, 130, 270, 330, "#A15C0B"),
+                    ])
+            ),
+        };
+
+        await UpsertPublishedDiagramsAsync(db, specs, ct);
+    }
+
+    private static async Task UpsertPublishedDiagramsAsync(
+        ExplorerDbContext db,
+        (Guid DiagramId, Guid ReleaseId, Guid WorkspaceId, string Title, string Editor, BuilderDraft Draft, BuilderGraph Snapshot)[] specs,
+        CancellationToken ct)
+    {
         var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
         foreach (var spec in specs)
         {
