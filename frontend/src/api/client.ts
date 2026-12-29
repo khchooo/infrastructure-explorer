@@ -5,6 +5,8 @@ import type {
   CreateObjectPayload,
   CreateRelationshipPayload,
   DevIdentitySummary,
+  EnterpriseMapResponseDto,
+  EnterpriseMapSearchHitDto,
   ObjectTypeDto,
   RelationshipDto,
   RelationshipTypeDto,
@@ -112,4 +114,73 @@ export const catalogApi = {
       method: 'POST',
       body: JSON.stringify({ targetWorkspaceId, reason }),
     }),
+};
+
+export const enterpriseMapApi = {
+  getOverview: (
+    userId: string,
+    params: {
+      search?: string;
+      workspaceId?: string;
+      categories?: string[];
+      relationshipType?: string;
+      limit?: number;
+    },
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.search?.trim()) qs.set('search', params.search.trim());
+    if (params.workspaceId) qs.set('workspaceId', params.workspaceId);
+    if (params.relationshipType) qs.set('relationshipType', params.relationshipType);
+    if (params.limit) qs.set('limit', String(params.limit));
+    for (const cat of params.categories ?? []) {
+      qs.append('category', cat);
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<EnterpriseMapResponseDto>(`/api/v1/enterprise-map${suffix}`, userId);
+  },
+
+  getDependencies: (
+    userId: string,
+    objectId: string,
+    params: {
+      direction?: 'both' | 'upstream' | 'downstream';
+      depth?: number;
+      categories?: string[];
+      relationshipType?: string;
+      excludeObjectIds?: string[];
+      limit?: number;
+    },
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.direction) qs.set('direction', params.direction);
+    if (params.depth) qs.set('depth', String(params.depth));
+    if (params.relationshipType) qs.set('relationshipType', params.relationshipType);
+    if (params.limit) qs.set('limit', String(params.limit));
+    for (const cat of params.categories ?? []) {
+      qs.append('category', cat);
+    }
+    for (const id of params.excludeObjectIds ?? []) {
+      qs.append('excludeObjectIds', id);
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<EnterpriseMapResponseDto>(
+      `/api/v1/enterprise-map/dependencies/${objectId}${suffix}`,
+      userId,
+    );
+  },
+
+  search: (
+    userId: string,
+    params: { q: string; workspaceId?: string; categories?: string[]; limit?: number },
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.q.trim()) qs.set('q', params.q.trim());
+    if (params.workspaceId) qs.set('workspaceId', params.workspaceId);
+    if (params.limit) qs.set('limit', String(params.limit));
+    for (const cat of params.categories ?? []) {
+      qs.append('category', cat);
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<EnterpriseMapSearchHitDto[]>(`/api/v1/enterprise-map/search${suffix}`, userId);
+  },
 };

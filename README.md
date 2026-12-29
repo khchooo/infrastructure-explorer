@@ -61,6 +61,10 @@ dotnet run --project backend/src/InfrastructureExplorer.Api -- --migrate --seed
 
 Open **Architecture Builder** from the catalog or visit `/builder` on the same local frontend. Choose an editor identity and create a diagram in an editable workspace. Add canonical objects from the catalog, arrange them, and connect placements with a catalog relationship. Save before publishing. For a four-eyes diagram, submit as the editor, approve as a different workspace Admin, and publish the approved draft. Published releases are available from Version history.
 
+## Enterprise Map & Dependency Explorer
+
+Open **Enterprise Map** from the catalog or visit `/enterprise-map` to explore the unified architecture graph built strictly from authorized active published releases (unpublished drafts are excluded). Press `Ctrl+K` to search published objects, filter by workspace, category, or relationship type, and select any canonical object to launch **Dependency Explorer** with `Both`, `Upstream (Dependents)`, or `Downstream (Dependencies)` bounded traversal (`1`–`4` hops) plus incremental branch expand/collapse. Click any object or relationship provenance link to open its exact immutable published release in `/builder` and return via **Back to Enterprise Map** with navigation and canvas state restored.
+
 ## Repository Structure
 
 - `backend/` — `.NET 10` modular monolith (`Domain`, `Infrastructure` with EF Core PostgreSQL migrations & seeder, `Api`, `Tests`).

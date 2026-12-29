@@ -21,6 +21,7 @@ import type {
   WorkspaceDto,
 } from './api/types';
 import { builderText as t } from './i18n/builder';
+import { enterpriseMapText } from './i18n/enterpriseMap';
 import '@xyflow/react/dist/style.css';
 import './builder.css';
 
@@ -62,6 +63,14 @@ const colors: Record<string, string> = {
 const empty: Graph = { nodes: [], edges: [] };
 
 export default function Builder() {
+  const params = useMemo(() => new URLSearchParams(location.search), []);
+  const returnTo = params.get('returnTo') ?? '';
+  const initialDiagramId = params.get('diagram') ?? '';
+  const initialRelease = params.get('release') ?? '';
+  const initialHighlightNode = params.get('highlightNode') ?? '';
+  const initialHighlightEdge = params.get('highlightEdge') ?? '';
+  const initialUserParam = params.get('user') ?? '';
+
   const [identities, setIdentities] = useState<DevIdentitySummary[]>([]);
   const [user, setUser] = useState('');
   const [error, setError] = useState('');
@@ -71,10 +80,11 @@ export default function Builder() {
       .listDevIdentities()
       .then((items) => {
         setIdentities(items);
-        setUser(items[0]?.userId ?? '');
+        const match = initialUserParam ? items.find((item) => item.userId === initialUserParam) : null;
+        setUser(match?.userId ?? items[0]?.userId ?? '');
       })
       .catch((err: Error) => setError(err.message));
-  }, []);
+  }, [initialUserParam]);
   return (
     <div className="app-shell builder">
       <a className="skip-link" href="#builder-content">
@@ -82,7 +92,19 @@ export default function Builder() {
       </a>
       <header className="topbar">
         <div>
-          <a href="/">{t.catalog}</a>
+          <nav className="inline-row" aria-label="Primary">
+            <a href="/">{t.catalog}</a>
+            <a href="/enterprise-map">{enterpriseMapText.title}</a>
+            {returnTo && (
+              <a
+                href={`/enterprise-map?restore=${encodeURIComponent(returnTo)}`}
+                className="pill"
+                data-testid="back-to-enterprise-map"
+              >
+                ← {enterpriseMapText.backToMap}
+              </a>
+            )}
+          </nav>
           <h1>{t.title}</h1>
         </div>
         <span className="pill">{t.synthetic}</span>
@@ -100,21 +122,39 @@ export default function Builder() {
       {error && <p role="alert">{error}</p>}
       {user && (
         <ReactFlowProvider key={user}>
-          <BuilderWorkspace user={user} />
+          <BuilderWorkspace
+            user={user}
+            initialDiagramId={initialDiagramId}
+            initialView={initialRelease || (initialDiagramId ? 'published' : 'draft')}
+            initialHighlightNode={initialHighlightNode}
+            initialHighlightEdge={initialHighlightEdge}
+          />
         </ReactFlowProvider>
       )}
     </div>
   );
 }
 
-function BuilderWorkspace({ user }: { user: string }) {
+function BuilderWorkspace({
+  user,
+  initialDiagramId = '',
+  initialView = 'draft',
+  initialHighlightNode = '',
+  initialHighlightEdge = '',
+}: {
+  user: string;
+  initialDiagramId?: string;
+  initialView?: string;
+  initialHighlightNode?: string;
+  initialHighlightEdge?: string;
+}) {
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
   const [types, setTypes] = useState<ObjectTypeDto[]>([]);
   const [relationshipTypes, setRelationshipTypes] = useState<RelationshipTypeDto[]>([]);
   const [objects, setObjects] = useState<CatalogObjectSummary[]>([]);
   const [diagrams, setDiagrams] = useState<Diagram[]>([]);
-  const [id, setId] = useState('');
-  const [view, setView] = useState('draft');
+  const [id, setId] = useState(initialDiagramId);
+  const [view, setView] = useState(initialView);
   const [version, setVersion] = useState<Version | null>(null);
   const [history, setHistory] = useState<Release[]>([]);
   const [graph, setGraph] = useState<Graph>(empty);
@@ -131,6 +171,7 @@ function BuilderWorkspace({ user }: { user: string }) {
   const [target, setTarget] = useState('');
   const [motion, setMotion] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const publishKey = useRef<string | null>(null);
+  const pendingHighlight = useRef({ node: initialHighlightNode, edge: initialHighlightEdge });
   const { screenToFlowPosition, fitView } = useReactFlow();
 
   const selected = graph.nodes.find((item) => item.objectId === selectedId);
@@ -223,6 +264,14 @@ function BuilderWorkspace({ user }: { user: string }) {
         setVersion(next);
         setGraph(next.graph);
         setHistory(releases);
+        const hl = pendingHighlight.current;
+        if (hl.node && next.graph.nodes.some((n) => n.objectId === hl.node)) {
+          setSelectedId(hl.node);
+        }
+        if (hl.edge && next.graph.edges.some((e) => e.relationshipId === hl.edge)) {
+          setSelectedEdge(hl.edge);
+        }
+        pendingHighlight.current = { node: '', edge: '' };
       })
       .catch((err: Error) => {
         if (active) setError(err.message);

@@ -48,6 +48,17 @@ public static class SyntheticSeedData
     public static readonly Guid RelPaymentSwitchAuthId = Guid.Parse("44444444-4444-4444-4444-444444444403");
     public static readonly Guid RelDigitalBankingLedgerId = Guid.Parse("44444444-4444-4444-4444-444444444404");
 
+    // Published Walkthrough Diagrams & Releases (M4 E2E-M1-01 + Cross-Workspace Reuse + Classification Boundary)
+    public static readonly Guid DiagChannelsId = Guid.Parse("55555555-5555-5555-5555-555555555501");
+    public static readonly Guid DiagAiAgentId = Guid.Parse("55555555-5555-5555-5555-555555555502");
+    public static readonly Guid DiagPaymentsId = Guid.Parse("55555555-5555-5555-5555-555555555503");
+    public static readonly Guid DiagCoreLedgerId = Guid.Parse("55555555-5555-5555-5555-555555555504");
+
+    public static readonly Guid RelChannelsV1Id = Guid.Parse("66666666-6666-6666-6666-666666666601");
+    public static readonly Guid RelAiAgentV1Id = Guid.Parse("66666666-6666-6666-6666-666666666602");
+    public static readonly Guid RelPaymentsV1Id = Guid.Parse("66666666-6666-6666-6666-666666666603");
+    public static readonly Guid RelCoreLedgerV1Id = Guid.Parse("66666666-6666-6666-6666-666666666604");
+
     private static readonly DateTime SeedTimestamp = new(2026, 12, 22, 12, 0, 0, DateTimeKind.Utc);
 
     public static async Task SeedAsync(ExplorerDbContext db, CancellationToken ct = default)
@@ -63,6 +74,133 @@ public static class SyntheticSeedData
         await UpsertReuseGrantsAsync(db, ct);
         await UpsertRelationshipsAsync(db, ct);
         await db.SaveChangesAsync(ct);
+    }
+
+    public static async Task SeedPublishedWalkthroughDiagramsAsync(ExplorerDbContext db, CancellationToken ct = default)
+    {
+        var specs = new (Guid DiagramId, Guid ReleaseId, Guid WorkspaceId, string Title, string Editor, BuilderDraft Draft, BuilderGraph Snapshot)[]
+        {
+            (
+                DiagChannelsId,
+                RelChannelsV1Id,
+                WsCoreId,
+                "Digital Channels Architecture (DIA-CHANNELS-01)",
+                "editor-core",
+                new BuilderDraft(
+                    [new(ObjAppDigitalBankingId, 60, 120), new(ObjSvcAuthTokenId, 380, 120)],
+                    [new(RelDigitalBankingAuthId, "animated")]),
+                new BuilderGraph(
+                    [
+                        new(ObjAppDigitalBankingId, 60, 120, "APP-DIGITAL-BANKING", "Bambucha Digital Banking", "api", 1, (int)DataClassification.Internal),
+                        new(ObjSvcAuthTokenId, 380, 120, "SVC-AUTH-TOKEN", "Identity Token Service", "auth", 1, (int)DataClassification.Internal),
+                    ],
+                    [
+                        new(RelDigitalBankingAuthId, ObjAppDigitalBankingId, ObjSvcAuthTokenId, "Depends On", "api", "animated", 1, (int)DataClassification.Internal),
+                    ])
+            ),
+            (
+                DiagAiAgentId,
+                RelAiAgentV1Id,
+                WsCoreId,
+                "Enterprise AI Agent Architecture (DIA-AI-AGENT-01)",
+                "editor-core",
+                new BuilderDraft(
+                    [new(ObjAppAiAgentId, 60, 120), new(ObjSvcAuthTokenId, 380, 120)],
+                    [new(RelAiAgentAuthId, "animated")]),
+                new BuilderGraph(
+                    [
+                        new(ObjAppAiAgentId, 60, 120, "APP-AI-AGENT", "Enterprise AI Agent Gateway", "api", 1, (int)DataClassification.Internal),
+                        new(ObjSvcAuthTokenId, 380, 120, "SVC-AUTH-TOKEN", "Identity Token Service", "auth", 1, (int)DataClassification.Internal),
+                    ],
+                    [
+                        new(RelAiAgentAuthId, ObjAppAiAgentId, ObjSvcAuthTokenId, "Depends On", "api", "animated", 1, (int)DataClassification.Internal),
+                    ])
+            ),
+            (
+                DiagPaymentsId,
+                RelPaymentsV1Id,
+                WsPaymentsId,
+                "Payments Switching Architecture (DIA-PAYMENTS-01)",
+                "editor-payments",
+                new BuilderDraft(
+                    [new(ObjAppPaymentSwitchId, 60, 120), new(ObjSvcAuthTokenId, 380, 120)],
+                    [new(RelPaymentSwitchAuthId, "animated")]),
+                new BuilderGraph(
+                    [
+                        new(ObjAppPaymentSwitchId, 60, 120, "APP-PAYMENT-SWITCH", "Bambucha Payment Switch", "api", 1, (int)DataClassification.Internal),
+                        new(ObjSvcAuthTokenId, 380, 120, "SVC-AUTH-TOKEN", "Identity Token Service", "auth", 1, (int)DataClassification.Internal),
+                    ],
+                    [
+                        new(RelPaymentSwitchAuthId, ObjAppPaymentSwitchId, ObjSvcAuthTokenId, "Authenticates Via", "auth", "animated", 1, (int)DataClassification.Internal),
+                    ])
+            ),
+            (
+                DiagCoreLedgerId,
+                RelCoreLedgerV1Id,
+                WsCoreId,
+                "Core Ledger Data Architecture (DIA-CORE-LEDGER-01)",
+                "editor-core",
+                new BuilderDraft(
+                    [new(ObjAppDigitalBankingId, 60, 120), new(ObjDbLedgerCoreId, 380, 120)],
+                    [new(RelDigitalBankingLedgerId, "solid")]),
+                new BuilderGraph(
+                    [
+                        new(ObjAppDigitalBankingId, 60, 120, "APP-DIGITAL-BANKING", "Bambucha Digital Banking", "api", 1, (int)DataClassification.Internal),
+                        new(ObjDbLedgerCoreId, 380, 120, "DB-LEDGER-CORE", "Core Ledger PostgreSQL Cluster", "data", 1, (int)DataClassification.Restricted),
+                    ],
+                    [
+                        new(RelDigitalBankingLedgerId, ObjAppDigitalBankingId, ObjDbLedgerCoreId, "Reads / Writes", "data", "solid", 1, (int)DataClassification.Restricted),
+                    ])
+            ),
+        };
+
+        var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        foreach (var spec in specs)
+        {
+            var exists = (await db.Database.SqlQuery<int>($"""
+                SELECT COUNT(*)::int AS "Value" FROM builder_diagrams WHERE id = {spec.DiagramId}
+                """).ToListAsync(ct)).Single() > 0;
+            if (exists)
+            {
+                continue;
+            }
+
+            var draftJson = System.Text.Json.JsonSerializer.Serialize(spec.Draft, json);
+            var snapshotJson = System.Text.Json.JsonSerializer.Serialize(spec.Snapshot, json);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO builder_diagrams (id, workspace_id, title, four_eyes, version, draft, last_editor)
+                VALUES ({spec.DiagramId}, {spec.WorkspaceId}, {spec.Title}, false, 2, CAST({draftJson} AS jsonb), {spec.Editor})
+                """, ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO builder_releases (id, diagram_id, version, request_key, publisher, published_at, snapshot)
+                VALUES ({spec.ReleaseId}, {spec.DiagramId}, 1, {spec.ReleaseId}, {spec.Editor}, {SeedTimestamp}, CAST({snapshotJson} AS jsonb))
+                """, ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE builder_diagrams SET active_release = {spec.ReleaseId} WHERE id = {spec.DiagramId}
+                """, ct);
+
+            foreach (var node in spec.Snapshot.Nodes)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO published_diagram_nodes (
+                        diagram_id, release_id, release_version, workspace_id, object_id, snapshot_classification)
+                    VALUES ({spec.DiagramId}, {spec.ReleaseId}, 1, {spec.WorkspaceId}, {node.ObjectId}, {node.Classification})
+                    ON CONFLICT (diagram_id, object_id) DO NOTHING
+                    """, ct);
+            }
+
+            foreach (var edge in spec.Snapshot.Edges)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO published_diagram_edges (
+                        diagram_id, release_id, release_version, published_at, workspace_id,
+                        relationship_id, source_object_id, target_object_id, flow_style, snapshot_classification)
+                    VALUES ({spec.DiagramId}, {spec.ReleaseId}, 1, {SeedTimestamp}, {spec.WorkspaceId},
+                        {edge.RelationshipId}, {edge.SourceId}, {edge.TargetId}, {edge.Style}, {edge.Classification})
+                    ON CONFLICT (diagram_id, relationship_id) DO NOTHING
+                    """, ct);
+            }
+        }
     }
 
     private static async Task UpsertWorkspacesAsync(ExplorerDbContext db, CancellationToken ct)
