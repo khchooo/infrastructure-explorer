@@ -15,7 +15,16 @@
 
 .builder label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
   gap: 4px;
+}
+
+.builder input,
+.builder select {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .builder-grid {
@@ -67,6 +76,7 @@
   border-radius: 10px;
   background: #071020;
   margin-bottom: 12px;
+  overflow: hidden;
 }
 
 .builder .react-flow__node-default {

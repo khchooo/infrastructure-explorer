@@ -57,9 +57,11 @@ cd frontend && npm run format:check && npm run lint && npm run build && npm test
 dotnet run --project backend/src/InfrastructureExplorer.Api -- --migrate --seed
 ```
 
-## Repository Structure
+## Architecture Builder
 
 Open **Architecture Builder** from the catalog or visit `/builder` on the same local frontend. Choose an editor identity and create a diagram in an editable workspace. Add canonical objects from the catalog, arrange them, and connect placements with a catalog relationship. Save before publishing. For a four-eyes diagram, submit as the editor, approve as a different workspace Admin, and publish the approved draft. Published releases are available from Version history.
+
+## Repository Structure
 
 - `backend/` — `.NET 10` modular monolith (`Domain`, `Infrastructure` with EF Core PostgreSQL migrations & seeder, `Api`, `Tests`).
 - `frontend/` — React + TypeScript (Vite) object catalog UI with offline V4 dark-navy styling and externalized `src/i18n/en.ts`.
