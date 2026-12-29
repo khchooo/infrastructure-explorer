@@ -526,7 +526,8 @@
   }
 }
 
-.ash-debt-pill {
+.ash-debt-pill,
+.ash-live-pill {
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;

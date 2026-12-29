@@ -46,6 +46,10 @@ export interface GraphNodeInput {
   debtCount?: number;
   debtSeverity?: string;
   debtStale?: boolean;
+  liveStatus?: string;
+  liveStatusLabel?: string;
+  liveStatusStale?: boolean;
+  liveStatusTooltip?: string;
 }
 
 export interface GraphEdgeInput {
@@ -275,6 +279,10 @@ export const TopologyCanvas = forwardRef<GraphViewportHandle, TopologyCanvasProp
         debtSeverity: n.debtSeverity,
         debtStale: n.debtStale,
         debtLabel: messages.jira.debtBadgeShort,
+        liveStatus: n.liveStatus,
+        liveStatusLabel: n.liveStatusLabel,
+        liveStatusStale: n.liveStatusStale,
+        liveStatusTooltip: n.liveStatusTooltip,
         findState: !hasFind ? 'none' : matchedSet.has(n.id) ? 'match' : 'dimmed',
         theme,
       },

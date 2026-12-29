@@ -683,3 +683,83 @@ export interface JiraSyncResultDto {
   debtUnmapped: number;
   previewRows: JiraSyncPreviewRowDto[];
 }
+
+export type NormalizedLiveStatusValue =
+  'Operational' | 'Degraded' | 'Unavailable' | 'Maintenance' | 'Unknown' | 'Unmonitored';
+
+export interface MonitoringCheckMappingDto {
+  id: string;
+  objectId: string;
+  objectKey: string;
+  objectTitle: string;
+  sourceName: string;
+  externalCheckId: string;
+  checkDisplayName: string;
+  freshnessTtlSeconds: number;
+  isEnabled: boolean;
+  updatedAtUtc: string;
+}
+
+export interface LiveStatusCheckEvaluationDto {
+  mappingId: string;
+  externalCheckId: string;
+  checkDisplayName: string;
+  sourceName: string;
+  normalizedStatus: NormalizedLiveStatusValue | string;
+  rawState: string;
+  observedAtUtc: string | null;
+  fetchedAtUtc: string;
+  freshnessTtlSeconds: number;
+  ageSeconds: number | null;
+  isStale: boolean;
+  reason: string;
+}
+
+export interface ObjectLiveStatusDto {
+  objectId: string;
+  objectKey: string;
+  title: string;
+  category: string;
+  workspaceKey: string;
+  normalizedStatus: NormalizedLiveStatusValue | string;
+  isStale: boolean;
+  mappedCheckCount: number;
+  observedAtUtc: string | null;
+  fetchedAtUtc: string;
+  freshnessTtlSeconds: number | null;
+  ageSeconds: number | null;
+  sourceName: string;
+  reason: string;
+  checks: LiveStatusCheckEvaluationDto[];
+}
+
+export interface LiveStatusSummaryDto {
+  operationalCount: number;
+  degradedCount: number;
+  unavailableCount: number;
+  maintenanceCount: number;
+  unknownCount: number;
+  unmonitoredCount: number;
+}
+
+export interface LiveStatusSnapshotResponseDto {
+  enabled: boolean;
+  adapterAvailable: boolean;
+  connectorMode: string;
+  sourceName: string;
+  scenarioKey: string;
+  fetchedAtUtc: string;
+  adapterError: string;
+  summary: LiveStatusSummaryDto;
+  items: ObjectLiveStatusDto[];
+}
+
+export interface LiveStatusAdapterHealthDto {
+  enabled: boolean;
+  connectorMode: string;
+  sourceName: string;
+  defaultFreshnessTtlSeconds: number;
+  readOnly: boolean;
+  canManageMappings: boolean;
+  authorizedMappedObjectCount: number;
+}

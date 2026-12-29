@@ -18,6 +18,10 @@ export interface TopologyNodeData extends Record<string, unknown> {
   debtSeverity?: string;
   debtStale?: boolean;
   debtLabel?: string;
+  liveStatus?: string;
+  liveStatusLabel?: string;
+  liveStatusStale?: boolean;
+  liveStatusTooltip?: string;
   theme?: ThemeMode;
 }
 
@@ -28,6 +32,7 @@ export const TopologyNode = memo(function TopologyNode({ data, selected }: NodeP
   const accent = getNodeAccentColor(data.category, theme);
   const findState = data.findState ?? 'none';
   const debtTone = data.debtSeverity ? `ash-sev-${data.debtSeverity.toLowerCase()}` : 'ash-sev-medium';
+  const liveTone = data.liveStatus ? `ash-live-${data.liveStatus.toLowerCase()}` : '';
 
   return (
     <div
@@ -55,6 +60,17 @@ export const TopologyNode = memo(function TopologyNode({ data, selected }: NodeP
         </span>
         <span className="ash-node-foot">
           {data.modeLabel && <span className="ash-node-mode">{data.modeLabel}</span>}
+          {data.liveStatus ? (
+            <span
+              className={`ash-live-pill ${liveTone}`}
+              data-testid={`live-status-badge-${data.objectKey}`}
+              data-live-status={data.liveStatus}
+              title={data.liveStatusTooltip ?? data.liveStatus}
+            >
+              {data.liveStatusLabel ?? data.liveStatus}
+              {data.liveStatusStale ? ' · !' : ''}
+            </span>
+          ) : null}
           {data.debtCount && data.debtCount > 0 ? (
             <span
               className={`ash-debt-pill ${debtTone}`}

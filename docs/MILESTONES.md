@@ -157,7 +157,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M6 — Read-Only Jira Assets Inventory Import and Technical Debt Links *(Optional Integration — Draft for Review, Fixture-First)*
+### M6 — Read-Only Jira Assets Inventory Import and Technical Debt Links *(Completed in PR #10, Fixture-First)*
 - **Goal:** Add optional, read-only Jira Assets inventory mapping and Jira technical debt issue links, developed and verified first using synthetic fixtures while keeping external records strictly separated from canonical architecture relationships.
 - **Dependencies:** `M2`–`M5` core catalog/detail views; `OQ-07`, `OQ-16`, and `OQ-17` confirmed before connecting any real Jira instance.
 - **Deliverables:**
@@ -174,7 +174,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M7 — Live Status from a Monitoring API via Fixture Connector *(Optional Integration — Post-Core)*
+### M7 — Live Status from a Monitoring API via Fixture Connector *(Optional Integration — Draft for Review, Fixture-First)*
 - **Goal:** Introduce an opt-in, central read-only Live Status adapter that consumes configured monitoring API results (starting with a synthetic fixture connector) and surfaces timestamped normalized statuses with explicit `Unknown` and `Unmonitored` states.
 - **Dependencies:** `M4`–`M5` map/detail views; `OQ-13` confirmed before connecting any real monitoring API.
 - **Deliverables:**

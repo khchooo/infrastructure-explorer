@@ -19,6 +19,12 @@ builder.Services.AddSingleton(sp =>
     sp.GetRequiredService<IConfiguration>().GetSection("Integrations:Jira").Bind(opts);
     return opts;
 });
+builder.Services.AddSingleton(sp =>
+{
+    var opts = new LiveStatusOptions();
+    sp.GetRequiredService<IConfiguration>().GetSection("Integrations:LiveStatus").Bind(opts);
+    return opts;
+});
 builder.Services.AddScoped<RequestUserAccessor>();
 builder.Services.AddScoped<AuthorizationPolicyService>();
 builder.Services.AddScoped<CatalogService>();
@@ -28,6 +34,8 @@ builder.Services.AddScoped<ObjectDetailApiService>();
 builder.Services.AddScoped<PortfolioService>();
 builder.Services.AddScoped<IJiraFixtureConnector, SyntheticJiraFixtureConnector>();
 builder.Services.AddScoped<JiraIntegrationService>();
+builder.Services.AddScoped<ILiveStatusMonitoringAdapter, SyntheticMonitoringFixtureAdapter>();
+builder.Services.AddScoped<LiveStatusService>();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
@@ -68,13 +76,15 @@ if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
     if (args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
     {
         var seedJiraOptions = scope.ServiceProvider.GetRequiredService<JiraIntegrationOptions>();
+        var seedLiveOptions = scope.ServiceProvider.GetRequiredService<LiveStatusOptions>();
         await SyntheticSeedData.SeedAsync(db);
         await SyntheticSeedData.SeedEnterpriseAiAgentReferenceAsync(db);
         await SyntheticSeedData.SeedPublishedWalkthroughDiagramsAsync(db);
         await SyntheticSeedData.SeedPortfolioDomainsAsync(db);
         await M5cExpandedPortfolioSeed.SeedAsync(db);
         await JiraIntegrationService.SeedBaselineFixturesAsync(db, seedJiraOptions);
-        Console.WriteLine("Synthetic M2-M6 seed data applied idempotently.");
+        await LiveStatusService.SeedBaselineMappingsAsync(db, seedLiveOptions);
+        Console.WriteLine("Synthetic M2-M7 seed data applied idempotently.");
     }
 
     return;
@@ -258,6 +268,69 @@ jira.MapPost("/sync", async (
 {
     http.Response.Headers.CacheControl = "no-store";
     return ToHttpResult(await jiraService.RunSyncAsync(user.CurrentUser!, request, ct));
+});
+
+var liveStatus = v1.MapGroup("/integrations/live-status");
+liveStatus.MapGet("/health", async (
+    HttpContext http,
+    RequestUserAccessor user,
+    LiveStatusService liveStatusService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await liveStatusService.GetHealthAsync(user.CurrentUser!, ct));
+});
+liveStatus.MapGet("/objects", async (
+    Guid[]? objectIds,
+    string? scenario,
+    HttpContext http,
+    RequestUserAccessor user,
+    LiveStatusService liveStatusService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await liveStatusService.GetSnapshotAsync(user.CurrentUser!, objectIds, scenario, ct));
+});
+liveStatus.MapGet("/objects/{objectId:guid}", async (
+    Guid objectId,
+    string? scenario,
+    HttpContext http,
+    RequestUserAccessor user,
+    LiveStatusService liveStatusService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await liveStatusService.GetObjectStatusAsync(user.CurrentUser!, objectId, scenario, ct));
+});
+liveStatus.MapGet("/mappings", async (
+    Guid? objectId,
+    HttpContext http,
+    RequestUserAccessor user,
+    LiveStatusService liveStatusService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await liveStatusService.ListAuthorizedMappingsAsync(user.CurrentUser!, objectId, ct));
+});
+liveStatus.MapPost("/mappings", async (
+    UpsertMonitoringMappingRequest request,
+    HttpContext http,
+    RequestUserAccessor user,
+    LiveStatusService liveStatusService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await liveStatusService.UpsertMappingAsync(user.CurrentUser!, request, ct));
+});
+liveStatus.MapDelete("/mappings/{mappingId:guid}", async (
+    Guid mappingId,
+    HttpContext http,
+    RequestUserAccessor user,
+    LiveStatusService liveStatusService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await liveStatusService.DeleteMappingAsync(user.CurrentUser!, mappingId, ct));
 });
 
 if (app.Environment.IsDevelopment() && authOptions.EnableSyntheticDevAuth)
