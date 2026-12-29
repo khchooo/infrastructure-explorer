@@ -1,6 +1,8 @@
 import type {
+  AdminReuseGrantDto,
   ApiContractDto,
   ApiErrorPayload,
+  AuditLogPageDto,
   CatalogObjectDetail,
   CatalogObjectSummary,
   CreateApiContractPayload,
@@ -26,7 +28,10 @@ import type {
   RelationshipDto,
   RelationshipTypeDto,
   ReuseGrantDto,
+  SanitizedArchitectureExportDto,
   ScopedObjectDetailDto,
+  SecurityPostureDto,
+  SensitiveRevealStatusDto,
   WorkspaceDto,
 } from './types';
 
@@ -358,5 +363,58 @@ export const liveStatusApi = {
   deleteMapping: (userId: string, mappingId: string) =>
     request<boolean>(`/api/v1/integrations/live-status/mappings/${mappingId}`, userId, {
       method: 'DELETE',
+    }),
+};
+
+export const adminSecurityApi = {
+  getSecurityPosture: (userId: string) =>
+    request<SecurityPostureDto>('/api/v1/admin/security-posture', userId),
+
+  queryAudit: (
+    userId: string,
+    params?: {
+      action?: string;
+      outcome?: string;
+      actorId?: string;
+      search?: string;
+      limit?: number;
+    },
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.action) qs.set('action', params.action);
+    if (params?.outcome) qs.set('outcome', params.outcome);
+    if (params?.actorId?.trim()) qs.set('actorId', params.actorId.trim());
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<AuditLogPageDto>(`/api/v1/admin/audit${suffix}`, userId);
+  },
+
+  listReuseGrants: (userId: string) => request<AdminReuseGrantDto[]>('/api/v1/admin/reuse-grants', userId),
+
+  revokeReuseGrant: (userId: string, grantId: string, reason?: string) =>
+    request<AdminReuseGrantDto>(`/api/v1/admin/reuse-grants/${grantId}/revoke`, userId, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+
+  getRevealStatus: (userId: string) =>
+    request<SensitiveRevealStatusDto>('/api/v1/sensitive-access/status', userId),
+
+  requestReveal: (userId: string, reason?: string) =>
+    request<SensitiveRevealStatusDto>('/api/v1/sensitive-access/reveal', userId, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+
+  hideReveal: (userId: string) =>
+    request<SensitiveRevealStatusDto>('/api/v1/sensitive-access/hide', userId, {
+      method: 'POST',
+    }),
+
+  exportSanitizedArchitecture: (userId: string, workspaceId?: string) =>
+    request<SanitizedArchitectureExportDto>('/api/v1/exports/architecture', userId, {
+      method: 'POST',
+      body: JSON.stringify({ workspaceId: workspaceId ?? null, includeSensitive: false }),
     }),
 };

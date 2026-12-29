@@ -1,0 +1,55 @@
+# Reference Internal Pilot Deployment Template (OQ-06)
+# All secrets and OIDC coordinates MUST be supplied via approved external secret store / environment variables.
+# NEVER commit real passwords, tokens, hostnames, or corporate IdP credentials.
+
+services:
+  postgres:
+    image: postgres:16.16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER via secret store}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD via secret store}
+      POSTGRES_DB: ${POSTGRES_DB:-infra_explorer}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB:-infra_explorer}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - infra_explorer_pilot_pgdata:/var/lib/postgresql/data
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-infra_explorer};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
+      # Dev Auth is strictly refused in Production by DevAuthStartupGuard (OQ-04)
+      Auth__EnableSyntheticDevAuth: "false"
+      Auth__OidcAuthority: "${OIDC_AUTHORITY:?Set HTTPS corporate OIDC authority (OQ-04)}"
+      Auth__OidcAudience: "${OIDC_AUDIENCE:?Set corporate OIDC audience (OQ-04)}"
+      Auth__OidcRequireHttpsMetadata: "true"
+      Auth__RequireStepUpForReveal: "${REQUIRE_STEP_UP_FOR_REVEAL:-true}"
+      Auth__RevealSessionTtlMinutes: "${REVEAL_SESSION_TTL_MINUTES:-15}"
+      Auth__AllowSensitiveExport: "false"
+      # Optional integrations disabled until OQ-07/OQ-13/OQ-16/OQ-17 approved
+      Integrations__Jira__Enabled: "${JIRA_INTEGRATION_ENABLED:-false}"
+      Integrations__LiveStatus__Enabled: "${LIVE_STATUS_ENABLED:-false}"
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  infra_explorer_pilot_pgdata:

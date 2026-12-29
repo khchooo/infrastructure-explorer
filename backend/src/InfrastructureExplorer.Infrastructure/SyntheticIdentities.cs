@@ -19,7 +19,10 @@ public static class SyntheticIdentities
             [
                 new WorkspaceGrant(SyntheticSeedData.WsCoreId, "WS-BAMBUCHA-CORE", WorkspaceRole.Editor, DataClassification.Restricted),
                 new WorkspaceGrant(SyntheticSeedData.WsPaymentsId, "WS-BAMBUCHA-PAYMENTS", WorkspaceRole.Viewer, DataClassification.Internal),
-            ]),
+            ],
+            CanReadAudit: false,
+            CanExportSensitive: false,
+            HasStepUpMfa: true),
 
         ["editor-payments"] = new UserContext(
             UserId: "editor-payments",
@@ -29,7 +32,10 @@ public static class SyntheticIdentities
             WorkspaceGrants:
             [
                 new WorkspaceGrant(SyntheticSeedData.WsPaymentsId, "WS-BAMBUCHA-PAYMENTS", WorkspaceRole.Editor, DataClassification.Internal),
-            ]),
+            ],
+            CanReadAudit: false,
+            CanExportSensitive: false,
+            HasStepUpMfa: false),
 
         ["viewer-core"] = new UserContext(
             UserId: "viewer-core",
@@ -39,7 +45,25 @@ public static class SyntheticIdentities
             WorkspaceGrants:
             [
                 new WorkspaceGrant(SyntheticSeedData.WsCoreId, "WS-BAMBUCHA-CORE", WorkspaceRole.Viewer, DataClassification.Internal),
-            ]),
+            ],
+            CanReadAudit: false,
+            CanExportSensitive: false,
+            HasStepUpMfa: false),
+
+        ["auditor-sec"] = new UserContext(
+            UserId: "auditor-sec",
+            DisplayName: "Lilit Grigoryan",
+            Title: "Security & Compliance Auditor (Synthetic)",
+            CanRevealSensitive: false,
+            WorkspaceGrants:
+            [
+                new WorkspaceGrant(SyntheticSeedData.WsCoreId, "WS-BAMBUCHA-CORE", WorkspaceRole.Viewer, DataClassification.Internal),
+                new WorkspaceGrant(SyntheticSeedData.WsPaymentsId, "WS-BAMBUCHA-PAYMENTS", WorkspaceRole.Viewer, DataClassification.Internal),
+                new WorkspaceGrant(SyntheticSeedData.WsSecurityId, "WS-BAMBUCHA-SECURITY", WorkspaceRole.Viewer, DataClassification.Internal),
+            ],
+            CanReadAudit: true,
+            CanExportSensitive: false,
+            HasStepUpMfa: true),
 
         ["admin-sec"] = new UserContext(
             UserId: "admin-sec",
@@ -51,7 +75,10 @@ public static class SyntheticIdentities
                 new WorkspaceGrant(SyntheticSeedData.WsCoreId, "WS-BAMBUCHA-CORE", WorkspaceRole.Admin, DataClassification.HighlyRestricted),
                 new WorkspaceGrant(SyntheticSeedData.WsPaymentsId, "WS-BAMBUCHA-PAYMENTS", WorkspaceRole.Admin, DataClassification.HighlyRestricted),
                 new WorkspaceGrant(SyntheticSeedData.WsSecurityId, "WS-BAMBUCHA-SECURITY", WorkspaceRole.Admin, DataClassification.HighlyRestricted),
-            ]),
+            ],
+            CanReadAudit: true,
+            CanExportSensitive: false,
+            HasStepUpMfa: true),
     };
 
     public static UserContext? Resolve(string? userId)
@@ -66,6 +93,16 @@ public static class SyntheticIdentities
 
     public static IReadOnlyList<DevIdentitySummaryDto> ListSummaries() =>
         All.Values
-            .Select(u => new DevIdentitySummaryDto(u.UserId, u.DisplayName, u.Title, u.CanRevealSensitive, u.WorkspaceGrants))
+            .Select(u => new DevIdentitySummaryDto(
+                u.UserId,
+                u.DisplayName,
+                u.Title,
+                u.CanRevealSensitive,
+                u.WorkspaceGrants,
+                u.CanQueryAudit,
+                u.IsAnyWorkspaceAdmin,
+                u.CanExportSensitive,
+                u.HasStepUpMfa,
+                u.AuthScheme))
             .ToList();
 }

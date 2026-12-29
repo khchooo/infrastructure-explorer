@@ -160,6 +160,8 @@ public sealed class ExplorerDbContext(DbContextOptions<ExplorerDbContext> option
             entity.Property(x => x.TargetType).HasMaxLength(64).IsRequired();
             entity.Property(x => x.Outcome).HasMaxLength(32).IsRequired();
             entity.Property(x => x.DetailsRedacted).HasMaxLength(1000).IsRequired();
+            entity.Property(x => x.CorrelationId).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.AuthScheme).HasMaxLength(32).IsRequired();
             entity.HasIndex(x => x.OccurredAtUtc);
         });
     }

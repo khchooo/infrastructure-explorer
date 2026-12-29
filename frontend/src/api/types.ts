@@ -11,6 +11,11 @@ export interface DevIdentitySummary {
   title: string;
   canRevealSensitive: boolean;
   workspaceGrants: WorkspaceGrant[];
+  canReadAudit?: boolean;
+  isAnyWorkspaceAdmin?: boolean;
+  canExportSensitive?: boolean;
+  hasStepUpMfa?: boolean;
+  authScheme?: string;
 }
 
 export interface WorkspaceDto {
@@ -762,4 +767,123 @@ export interface LiveStatusAdapterHealthDto {
   readOnly: boolean;
   canManageMappings: boolean;
   authorizedMappedObjectCount: number;
+}
+
+export interface AuditEventViewDto {
+  id: string;
+  actorId: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  workspaceId: string | null;
+  workspaceKey: string | null;
+  outcome: string;
+  detailsRedacted: string;
+  correlationId: string;
+  authScheme: string;
+  occurredAtUtc: string;
+}
+
+export interface AuditLogPageDto {
+  totalMatching: number;
+  limit: number;
+  availableActions: string[];
+  items: AuditEventViewDto[];
+}
+
+export interface SensitiveRevealStatusDto {
+  isActive: boolean;
+  sessionId: string | null;
+  grantedAtUtc: string | null;
+  expiresAtUtc: string | null;
+  remainingSeconds: number;
+  stepUpVerified: boolean;
+  canRevealSensitive: boolean;
+  requireStepUpForReveal: boolean;
+  hasStepUpMfa: boolean;
+  allowSensitiveExport: boolean;
+  canExportSensitive: boolean;
+}
+
+export interface SanitizedArchitectureExportDto {
+  schemaVersion: string;
+  exportedAtUtc: string;
+  exportedBy: string;
+  authScheme: string;
+  correlationId: string;
+  sanitized: boolean;
+  sensitiveFieldsOmitted: boolean;
+  workspaces: { id: string; key: string; name: string; defaultClassification: string }[];
+  objects: {
+    id: string;
+    objectKey: string;
+    title: string;
+    objectTypeKey: string;
+    category: string;
+    workspaceId: string;
+    workspaceKey: string;
+    parentObjectId: string | null;
+    ownerTeam: string;
+    environment: string;
+    classification: string;
+    lifecycle: string;
+    rowVersion: number;
+  }[];
+  relationships: {
+    id: string;
+    relationshipKey: string;
+    sourceObjectId: string;
+    targetObjectId: string;
+    relationshipTypeKey: string;
+    workspaceId: string;
+    protocol: string;
+    channelOrPort: string;
+    purpose: string;
+    criticality: string;
+    classification: string;
+  }[];
+  publishedDiagrams: {
+    diagramId: string;
+    activeReleaseId: string;
+    releaseNumber: number;
+    title: string;
+    workspaceId: string;
+    workspaceKey: string;
+    publishedAtUtc: string;
+  }[];
+}
+
+export interface AdminReuseGrantDto {
+  id: string;
+  objectId: string;
+  objectKey: string;
+  objectTitle: string;
+  sourceWorkspaceKey: string;
+  targetWorkspaceId: string;
+  targetWorkspaceKey: string;
+  targetWorkspaceName: string;
+  grantedBy: string;
+  reason: string;
+  isActive: boolean;
+  createdAtUtc: string;
+  expiresAtUtc: string | null;
+  canRevoke: boolean;
+}
+
+export interface SecurityPostureDto {
+  environment: string;
+  authMode: string;
+  oidcConfigured: boolean;
+  oidcHttpsEnforced: boolean;
+  devAuthEnabled: boolean;
+  requireStepUpForReveal: boolean;
+  revealSessionTtlMinutes: number;
+  allowSensitiveExport: boolean;
+  auditImmutabilityTriggerActive: boolean;
+  securityHeadersActive: boolean;
+  jiraIntegrationEnabled: boolean;
+  liveStatusEnabled: boolean;
+  authorizedAuditEventCount: number;
+  activeReuseGrantCount: number;
+  openPilotDecisions: string[];
 }

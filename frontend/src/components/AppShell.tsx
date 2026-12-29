@@ -151,11 +151,11 @@ export function AppShell({
               </div>
             </details>
 
-            <details>
+            <details open>
               <summary>{s.groupAdmin}</summary>
               <div className="ash-nav-group-items">
-                {navLink('/roadmap?module=settings', s.navSettings, 'M8')}
-                {navLink('/roadmap?module=audit', s.navAuditLog, 'M8')}
+                {navLink('/admin-settings', s.navSettings)}
+                {navLink('/admin-audit', s.navAuditLog)}
                 {navLink('/roadmap?module=presentations', s.navPresentation, 'M9')}
               </div>
             </details>

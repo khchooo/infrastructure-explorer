@@ -5,7 +5,12 @@ public sealed record DevIdentitySummaryDto(
     string DisplayName,
     string Title,
     bool CanRevealSensitive,
-    IReadOnlyList<WorkspaceGrant> WorkspaceGrants);
+    IReadOnlyList<WorkspaceGrant> WorkspaceGrants,
+    bool CanReadAudit = false,
+    bool IsAnyWorkspaceAdmin = false,
+    bool CanExportSensitive = false,
+    bool HasStepUpMfa = false,
+    string AuthScheme = "SyntheticDevAuth");
 
 public sealed record WorkspaceDto(
     Guid Id,

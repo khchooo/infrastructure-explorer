@@ -174,7 +174,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M7 — Live Status from a Monitoring API via Fixture Connector *(Optional Integration — Draft for Review, Fixture-First)*
+### M7 — Live Status from a Monitoring API via Fixture Connector *(Completed in PR #11, Fixture-First)*
 - **Goal:** Introduce an opt-in, central read-only Live Status adapter that consumes configured monitoring API results (starting with a synthetic fixture connector) and surfaces timestamped normalized statuses with explicit `Unknown` and `Unmonitored` states.
 - **Dependencies:** `M4`–`M5` map/detail views; `OQ-13` confirmed before connecting any real monitoring API.
 - **Deliverables:**
@@ -191,7 +191,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M8 — Access Control, Audit, Deployment Readiness, and Pilot Acceptance *(Pilot & Production Gate)*
+### M8 — Access Control, Audit, Deployment Readiness, and Pilot Acceptance *(Pilot & Production Gate — Draft for Review)*
 - **Goal:** Wire corporate SSO/OIDC, harden server-side authorization and sensitive-data reveal controls, verify immutable audit logging, operational runbooks, backup/restore, and pilot acceptance criteria so the platform is ready for an approved internal bank pilot.
 - **Dependencies:** `M5` complete (for core pilot without integrations) or `M6`–`M7` complete (if optional integrations are included in pilot scope); human approval of `OQ-04` (corporate IdP), `OQ-05` (reveal/step-up policy), `OQ-06` (hosting/sizing/RPO-RTO), `OQ-10` (attachment storage/scanner), `OQ-14` (retention/revocation), and `OQ-20`.
 - **Deliverables:**

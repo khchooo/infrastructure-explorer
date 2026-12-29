@@ -12,6 +12,8 @@ const BrowseInfrastructure = lazy(() => import('./views/BrowseInfrastructure'));
 const DesignTools = lazy(() => import('./views/DesignTools'));
 const TechnicalDebtGovernance = lazy(() => import('./views/TechnicalDebtGovernance'));
 const LiveStatusConsole = lazy(() => import('./views/LiveStatusConsole'));
+const AdminSettingsView = lazy(() => import('./views/AdminSettingsView'));
+const AdminAuditView = lazy(() => import('./views/AdminAuditView'));
 const RoadmapPlaceholder = lazy(() => import('./views/RoadmapPlaceholder'));
 const App = lazy(() => import('./App'));
 const Builder = lazy(() => import('./Builder'));
@@ -103,6 +105,20 @@ function renderRoute() {
     return (
       <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
         <LiveStatusConsole />
+      </Suspense>
+    );
+  }
+  if (path === '/admin-settings') {
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+        <AdminSettingsView />
+      </Suspense>
+    );
+  }
+  if (path === '/admin-audit') {
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+        <AdminAuditView />
       </Suspense>
     );
   }

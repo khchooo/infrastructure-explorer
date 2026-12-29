@@ -12,7 +12,14 @@ builder.Configuration.GetSection("Auth").Bind(authOptions);
 // Enforce refusal to start with synthetic Dev Auth outside Development (OQ-04).
 DevAuthStartupGuard.ValidateOrThrow(builder.Environment, authOptions);
 
-builder.Services.AddSingleton(authOptions);
+builder.Services.AddSingleton(sp =>
+{
+    var opts = new AuthOptions();
+    sp.GetRequiredService<IConfiguration>().GetSection("Auth").Bind(opts);
+    return opts;
+});
+builder.Services.AddSingleton<OidcBearerTokenValidator>();
+builder.Services.AddSingleton<OidcClaimsUserMapper>();
 builder.Services.AddSingleton(sp =>
 {
     var opts = new JiraIntegrationOptions();
@@ -25,6 +32,24 @@ builder.Services.AddSingleton(sp =>
     sp.GetRequiredService<IConfiguration>().GetSection("Integrations:LiveStatus").Bind(opts);
     return opts;
 });
+builder.Services.AddSingleton(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var boundAuth = new AuthOptions();
+    cfg.GetSection("Auth").Bind(boundAuth);
+    var jiraOpts = sp.GetRequiredService<JiraIntegrationOptions>();
+    var liveOpts = sp.GetRequiredService<LiveStatusOptions>();
+    return new SecurityPolicySettings(
+        EnvironmentName: builder.Environment.EnvironmentName,
+        EnableSyntheticDevAuth: boundAuth.EnableSyntheticDevAuth,
+        OidcConfigured: !string.IsNullOrWhiteSpace(boundAuth.OidcAuthority),
+        OidcRequireHttpsMetadata: boundAuth.OidcRequireHttpsMetadata,
+        RequireStepUpForReveal: boundAuth.RequireStepUpForReveal,
+        RevealSessionTtlMinutes: boundAuth.RevealSessionTtlMinutes,
+        AllowSensitiveExport: boundAuth.AllowSensitiveExport,
+        JiraEnabled: jiraOpts.Enabled,
+        LiveStatusEnabled: liveOpts.Enabled);
+});
 builder.Services.AddScoped<RequestUserAccessor>();
 builder.Services.AddScoped<AuthorizationPolicyService>();
 builder.Services.AddScoped<CatalogService>();
@@ -36,6 +61,7 @@ builder.Services.AddScoped<IJiraFixtureConnector, SyntheticJiraFixtureConnector>
 builder.Services.AddScoped<JiraIntegrationService>();
 builder.Services.AddScoped<ILiveStatusMonitoringAdapter, SyntheticMonitoringFixtureAdapter>();
 builder.Services.AddScoped<LiveStatusService>();
+builder.Services.AddScoped<AdminAuditSecurityService>();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
@@ -55,7 +81,8 @@ builder.Services.AddCors(options =>
     {
         policy.WithOrigins("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173")
             .AllowAnyHeader()
-            .AllowAnyMethod();
+            .AllowAnyMethod()
+            .WithExposedHeaders(SecurityHeadersAndCorrelationMiddleware.CorrelationHeader);
     });
 });
 
@@ -84,21 +111,54 @@ if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
         await M5cExpandedPortfolioSeed.SeedAsync(db);
         await JiraIntegrationService.SeedBaselineFixturesAsync(db, seedJiraOptions);
         await LiveStatusService.SeedBaselineMappingsAsync(db, seedLiveOptions);
-        Console.WriteLine("Synthetic M2-M7 seed data applied idempotently.");
+        Console.WriteLine("Synthetic M2-M8 seed data applied idempotently.");
     }
 
     return;
 }
 
 app.UseCors();
+app.UseMiddleware<SecurityHeadersAndCorrelationMiddleware>();
 app.UseMiddleware<SyntheticDevAuthMiddleware>();
 
-app.MapGet("/health", async (ExplorerDbContext db, CancellationToken ct) =>
+app.MapGet("/health", async (ExplorerDbContext db, SecurityPolicySettings posture, CancellationToken ct) =>
 {
     var canConnect = await db.Database.CanConnectAsync(ct);
     return canConnect
-        ? Results.Ok(new { status = "ok", mode = "ArchitectureMode", database = "connected" })
+        ? Results.Ok(new
+        {
+            status = "ok",
+            mode = "ArchitectureMode",
+            database = "connected",
+            authMode = posture.OidcConfigured && !posture.EnableSyntheticDevAuth ? "OIDC" : "SyntheticDevAuth",
+        })
         : Results.Problem("Database unavailable", statusCode: 503);
+});
+
+app.MapGet("/health/ready", async (ExplorerDbContext db, SecurityPolicySettings posture, CancellationToken ct) =>
+{
+    var canConnect = await db.Database.CanConnectAsync(ct);
+    if (!canConnect)
+    {
+        return Results.Problem("Database unavailable", statusCode: 503);
+    }
+
+    var pendingMigrations = (await db.Database.GetPendingMigrationsAsync(ct)).ToList();
+    return pendingMigrations.Count == 0
+        ? Results.Ok(new
+        {
+            status = "ready",
+            mode = "ArchitectureMode",
+            database = "connected",
+            pendingMigrations = 0,
+            oidcConfigured = posture.OidcConfigured,
+        })
+        : Results.Json(new
+        {
+            status = "degraded",
+            database = "connected",
+            pendingMigrations = pendingMigrations.Count,
+        }, statusCode: 503);
 });
 
 var v1 = app.MapGroup("/api/v1");
@@ -333,6 +393,66 @@ liveStatus.MapDelete("/mappings/{mappingId:guid}", async (
     return ToHttpResult(await liveStatusService.DeleteMappingAsync(user.CurrentUser!, mappingId, ct));
 });
 
+var admin = v1.MapGroup("/admin");
+admin.MapGet("/audit", async (
+    string? action,
+    string? outcome,
+    string? actorId,
+    Guid? workspaceId,
+    string? search,
+    int? limit,
+    RequestUserAccessor accessor,
+    AdminAuditSecurityService adminService,
+    CancellationToken ct) =>
+    ToHttpResult(await adminService.QueryAuditAsync(
+        accessor.CurrentUser!, action, outcome, actorId, workspaceId, search, limit, accessor.CorrelationId, ct)));
+admin.MapGet("/reuse-grants", async (
+    RequestUserAccessor accessor,
+    AdminAuditSecurityService adminService,
+    CancellationToken ct) =>
+    ToHttpResult(await adminService.ListReuseGrantsAsync(accessor.CurrentUser!, ct)));
+admin.MapPost("/reuse-grants/{grantId:guid}/revoke", async (
+    Guid grantId,
+    RevokeReuseGrantRequest? request,
+    RequestUserAccessor accessor,
+    AdminAuditSecurityService adminService,
+    CancellationToken ct) =>
+    ToHttpResult(await adminService.RevokeReuseGrantAsync(
+        accessor.CurrentUser!, grantId, request, accessor.CorrelationId, ct)));
+admin.MapGet("/security-posture", async (
+    RequestUserAccessor accessor,
+    AdminAuditSecurityService adminService,
+    CancellationToken ct) =>
+    ToHttpResult(await adminService.GetSecurityPostureAsync(accessor.CurrentUser!, ct)));
+
+var sensitiveAccess = v1.MapGroup("/sensitive-access");
+sensitiveAccess.MapGet("/status", async (
+    RequestUserAccessor accessor,
+    AdminAuditSecurityService adminService,
+    CancellationToken ct) =>
+    ToHttpResult(await adminService.GetRevealStatusAsync(accessor.CurrentUser!, ct)));
+sensitiveAccess.MapPost("/reveal", async (
+    SensitiveRevealRequest? request,
+    RequestUserAccessor accessor,
+    AdminAuditSecurityService adminService,
+    CancellationToken ct) =>
+    ToHttpResult(await adminService.RequestRevealSessionAsync(
+        accessor.CurrentUser!, request, accessor.CorrelationId, ct)));
+sensitiveAccess.MapPost("/hide", async (
+    RequestUserAccessor accessor,
+    AdminAuditSecurityService adminService,
+    CancellationToken ct) =>
+    ToHttpResult(await adminService.HideRevealSessionAsync(
+        accessor.CurrentUser!, accessor.CorrelationId, ct)));
+
+v1.MapPost("/exports/architecture", async (
+    ArchitectureExportRequest? request,
+    RequestUserAccessor accessor,
+    AdminAuditSecurityService adminService,
+    CancellationToken ct) =>
+    ToHttpResult(await adminService.ExportSanitizedArchitectureAsync(
+        accessor.CurrentUser!, request, accessor.CorrelationId, ct)));
+
 if (app.Environment.IsDevelopment() && authOptions.EnableSyntheticDevAuth)
 {
     v1.MapGet("/dev/identities", () => Results.Ok(SyntheticIdentities.ListSummaries()));
@@ -341,7 +461,17 @@ if (app.Environment.IsDevelopment() && authOptions.EnableSyntheticDevAuth)
 v1.MapGet("/me", (RequestUserAccessor accessor) =>
 {
     var u = accessor.CurrentUser!;
-    return Results.Ok(new DevIdentitySummaryDto(u.UserId, u.DisplayName, u.Title, u.CanRevealSensitive, u.WorkspaceGrants));
+    return Results.Ok(new DevIdentitySummaryDto(
+        u.UserId,
+        u.DisplayName,
+        u.Title,
+        u.CanRevealSensitive,
+        u.WorkspaceGrants,
+        u.CanQueryAudit,
+        u.IsAnyWorkspaceAdmin,
+        u.CanExportSensitive,
+        u.HasStepUpMfa,
+        u.AuthScheme));
 });
 
 v1.MapGet("/workspaces", async (RequestUserAccessor accessor, CatalogService svc, CancellationToken ct) =>

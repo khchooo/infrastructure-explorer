@@ -337,6 +337,19 @@ public sealed class ObjectDetailApiService(
             return ServiceResult<ApiContractDto>.Fail(422, "INVALID_API_CONTRACT", "Provide valid API contract metadata.");
         }
 
+        var unsafeError = SecurityInputSanitizer.ValidateFirstUnsafe(
+            (apiKey, "apiKey"),
+            (name, "name"),
+            (protocol, "protocol"),
+            (endpoint, "endpointPattern"),
+            (authScheme, "authScheme"),
+            (request.Description, "description"),
+            (request.OwnerTeam, "ownerTeam"));
+        if (unsafeError is not null)
+        {
+            return ServiceResult<ApiContractDto>.Fail(422, "UNSAFE_INPUT_REJECTED", unsafeError);
+        }
+
         var now = DateTime.UtcNow;
         var provider = await db.CatalogObjects.AsNoTracking()
             .Include(o => o.Workspace)
