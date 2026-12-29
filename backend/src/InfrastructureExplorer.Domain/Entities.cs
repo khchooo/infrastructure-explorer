@@ -121,5 +121,7 @@ public sealed class AuditEvent
     public Guid? WorkspaceId { get; set; }
     public string Outcome { get; set; } = "Allowed";
     public string DetailsRedacted { get; set; } = string.Empty;
+    public string CorrelationId { get; set; } = string.Empty;
+    public string AuthScheme { get; set; } = "SyntheticDevAuth";
     public DateTime OccurredAtUtc { get; set; } = DateTime.UtcNow;
 }

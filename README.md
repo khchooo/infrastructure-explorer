@@ -89,13 +89,25 @@ Open **Live Status & Checks** from the Governance sidebar (`/live-status`) or sw
 - **Central read-only fixture adapter (`DEC-AGY-02`, `OQ-13`):** Backed by `ILiveStatusMonitoringAdapter` + 100% synthetic `SyntheticMonitoringFixtureAdapter` (`Integrations:LiveStatus:ConnectorMode=SyntheticFixture`) with zero network scans, direct host probes, SSH, remediation, or live credentials. Object-to-check mappings are stored separately in `monitoring_check_mappings` without mutating canonical `catalog_objects` or published diagrams.
 - **Deterministic normalization & explicit freshness:** Fresh mapped observations normalize to `Operational`, `Degraded`, `Unavailable`, or `Maintenance` with explicit `Observed at` and `Fetched at` UTC timestamps and worst-case multi-check rollup (`Unavailable > Degraded > Unknown > Maintenance > Operational`). Expired TTL payloads or adapter outages transition deterministically to **`Unknown`**; unmapped objects display **`Unmonitored`** — `Healthy` is never inferred.
 
+## Access Control, Immutable Audit & Pilot Readiness (`M8`)
+
+Open **System settings** (`/admin-settings`) or **Audit log** (`/admin-audit`) from the Administration sidebar:
+- **Corporate OIDC & Production Guard (`OQ-04`, `AC-039`):** Standards-compliant RS256/ES256 JWT Bearer validation (`OidcBearerTokenValidator` + `OidcClaimsUserMapper`) with zero unapproved third-party dependencies. `DevAuthStartupGuard` refuses to boot with `Auth__EnableSyntheticDevAuth=true` or missing HTTPS `OidcAuthority`/`OidcAudience` outside `Development`.
+- **Immutable Audit Trail (`AC-036`):** PostgreSQL trigger `trg_audit_events_immutable` blocks `UPDATE` and `DELETE` on `audit_events`. `/admin-audit` is server-restricted to `Auditor` (`auditor-sec`) and workspace `Admin` (`admin-sec`) identities and records correlation IDs without secret values.
+- **Timed Sensitive Reveal, Sanitized Export & Reuse-Grant Revocation (`AC-022`, `AC-023`, `AC-026`, `AC-027`):** Manage timed reveal sessions (`/api/v1/sensitive-access/{status,reveal,hide}`), download server-reauthorized sanitized JSON snapshots (`/api/v1/exports/architecture`, omitting restricted fields and drafts by default), and revoke cross-workspace reuse grants immediately.
+- **Operations & Backup/Restore Verification (`AC-037`):** Verify isolated PostgreSQL backup/restore and trigger integrity with `./scripts/verify-backup-restore.sh`; see `docs/RUNBOOK.md`, `docs/SECURITY_REVIEW_M8.md`, `docs/PILOT_UAT_CHECKLIST.md`, and `docker-compose.prod.example.yml`.
+
 ## Repository Structure
 
-- `backend/` — `.NET 10` modular monolith (`Domain`, `Infrastructure` with EF Core PostgreSQL migrations, `M2`–`M7` seeders, fixture Jira connector, and fixture Live Status monitoring adapter, `Api`, `Tests`).
-- `frontend/` — React 19 + TypeScript (Vite) application with unified React Flow graph engine (`src/graph/`), ASH Corporate Light/Dark design tokens (`src/ash-theme.css`), `EN`/`HY`/`RU` translations (`src/i18n/translations/`), and routes `/`, `/architecture`, `/diagram`, `/enterprise-map`, `/dependency-explorer`, `/browse`, `/object-detail`, `/builder`, `/catalog`, `/design-tools`, `/tech-debt`, `/live-status`.
-- `docker-compose.yml` & `.env.example` — Repeatable synthetic local PostgreSQL setup (zero real credentials).
+- `backend/` — `.NET 10` modular monolith (`Domain`, `Infrastructure` with EF Core PostgreSQL migrations, `M2`–`M8` seeders, fixture Jira & Live Status connectors, and security/audit hardening, `Api`, `Tests`, `Dockerfile`).
+- `frontend/` — React 19 + TypeScript (Vite) application with unified React Flow graph engine (`src/graph/`), ASH Corporate Light/Dark design tokens (`src/ash-theme.css`), `EN`/`HY`/`RU` translations (`src/i18n/translations/`), `Dockerfile`, `nginx.conf`, and routes `/`, `/architecture`, `/diagram`, `/enterprise-map`, `/dependency-explorer`, `/browse`, `/object-detail`, `/builder`, `/catalog`, `/design-tools`, `/tech-debt`, `/live-status`, `/admin-settings`, `/admin-audit`.
+- `scripts/verify-backup-restore.sh` — Isolated synthetic PostgreSQL backup/restore & trigger integrity verification (`AC-037`).
+- `docker-compose.yml`, `docker-compose.prod.example.yml` & `.env.example` — Repeatable local synthetic and reference internal pilot container setup (zero real credentials).
 - `AGENTS.md` & `.agents/skills/` — Antigravity rules, role routing, and 12 reusable specialist skills.
-- `docs/` — Planning and architecture documents:
+- `docs/` — Planning, operational, security, and architecture documents:
+  - `docs/RUNBOOK.md` — M8 operational deployment, OIDC configuration, health checks, and backup/restore runbook.
+  - `docs/SECURITY_REVIEW_M8.md` — M8 security review, `AC-021`–`AC-039` traceability, and `.NET`/`npm` dependency & license inventory.
+  - `docs/PILOT_UAT_CHECKLIST.md` — Human InfoSec/Architecture/Operations pilot go/no-go checklist.
   - `docs/UX_PARITY_MATRIX.md` — M5C side-by-side live reference comparison, priorities, corrections, and acceptance criteria.
   - `docs/CODEX_SKILL_PACK.md` — Optional Codex tooling and security-first rollout guide.
   - `docs/PROJECT_BRIEF.md` — Product scope, data-source separation, and open decisions.

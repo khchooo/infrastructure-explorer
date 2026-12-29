@@ -59,6 +59,11 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
         {
             return ServiceResult<Guid>.Fail(422, "DIAGRAM_TITLE_INVALID", "Enter a title of up to 200 characters.");
         }
+        var unsafeTitle = SecurityInputSanitizer.ValidateSafeText(request.Title, "title");
+        if (unsafeTitle is not null)
+        {
+            return ServiceResult<Guid>.Fail(422, "UNSAFE_INPUT_REJECTED", unsafeTitle);
+        }
         var id = Guid.NewGuid();
         var json = Encode(Empty);
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);

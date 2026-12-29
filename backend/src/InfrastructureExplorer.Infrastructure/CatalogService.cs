@@ -418,6 +418,19 @@ public sealed class CatalogService(
                 422, "VALIDATION_ERROR", "Object key and title are required and must fit their catalog limits.");
         }
 
+        var unsafeError = SecurityInputSanitizer.ValidateFirstUnsafe(
+            (request.ObjectKey, "objectKey"),
+            (request.Title, "title"),
+            (request.Description, "description"),
+            (request.OwnerTeam, "ownerTeam"),
+            (request.Environment, "environment"),
+            (request.SensitiveEndpoint, "sensitiveEndpoint"),
+            (request.SensitiveNotes, "sensitiveNotes"));
+        if (unsafeError is not null)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "UNSAFE_INPUT_REJECTED", unsafeError);
+        }
+
         var wsGrant = user.GetWorkspaceGrant(request.WorkspaceId);
         if (wsGrant is null || wsGrant.Role < WorkspaceRole.Editor)
         {
@@ -535,6 +548,18 @@ public sealed class CatalogService(
         if (!Enum.IsDefined(request.Classification))
         {
             return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_CLASSIFICATION", "Classification is invalid.");
+        }
+
+        var unsafeUpdate = SecurityInputSanitizer.ValidateFirstUnsafe(
+            (request.Title, "title"),
+            (request.Description, "description"),
+            (request.OwnerTeam, "ownerTeam"),
+            (request.Environment, "environment"),
+            (request.SensitiveEndpoint, "sensitiveEndpoint"),
+            (request.SensitiveNotes, "sensitiveNotes"));
+        if (unsafeUpdate is not null)
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(422, "UNSAFE_INPUT_REJECTED", unsafeUpdate);
         }
 
         var obj = await db.CatalogObjects.Include(o => o.ObjectType).Include(o => o.ReuseGrants)
@@ -888,6 +913,17 @@ public sealed class CatalogService(
         if (string.IsNullOrWhiteSpace(request.RelationshipKey))
         {
             return ServiceResult<RelationshipDto>.Fail(422, "VALIDATION_ERROR", "RelationshipKey is required.");
+        }
+
+        var unsafeRel = SecurityInputSanitizer.ValidateFirstUnsafe(
+            (request.RelationshipKey, "relationshipKey"),
+            (request.Protocol, "protocol"),
+            (request.ChannelOrPort, "channelOrPort"),
+            (request.Purpose, "purpose"),
+            (request.SensitiveDetails, "sensitiveDetails"));
+        if (unsafeRel is not null)
+        {
+            return ServiceResult<RelationshipDto>.Fail(422, "UNSAFE_INPUT_REJECTED", unsafeRel);
         }
 
         if (request.SourceObjectId == request.TargetObjectId)

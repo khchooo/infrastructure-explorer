@@ -11,7 +11,11 @@ public sealed record UserContext(
     string DisplayName,
     string Title,
     bool CanRevealSensitive,
-    IReadOnlyList<WorkspaceGrant> WorkspaceGrants)
+    IReadOnlyList<WorkspaceGrant> WorkspaceGrants,
+    bool CanReadAudit = false,
+    bool CanExportSensitive = false,
+    bool HasStepUpMfa = false,
+    string AuthScheme = "SyntheticDevAuth")
 {
     public WorkspaceGrant? GetWorkspaceGrant(Guid workspaceId) =>
         WorkspaceGrants.FirstOrDefault(g => g.WorkspaceId == workspaceId);
@@ -32,4 +36,9 @@ public sealed record UserContext(
         WorkspaceGrants.Count == 0
             ? DataClassification.Internal
             : WorkspaceGrants.Max(g => g.Clearance);
+
+    public bool IsAnyWorkspaceAdmin =>
+        WorkspaceGrants.Any(g => g.Role >= WorkspaceRole.Admin);
+
+    public bool CanQueryAudit => CanReadAudit || IsAnyWorkspaceAdmin;
 }
