@@ -82,10 +82,17 @@ Open **Technical Debt** from the Governance sidebar or visit `/tech-debt`:
 - **Idempotency & outage safety (`GOV-TD-001`, `GOV-TD-008`):** Keyed by stable `(jira_instance_id, external_asset_id)` / `(jira_instance_id, jira_issue_id)` so Jira key renames update in place without duplicates; upstream outages preserve previously synced records marked **Stale** rather than resolving debt.
 - **Optional diagram overlay (`GOV-TD-003`):** On `/diagram`, toggle **Debt overlay** (OFF by default) to display server-authorized severity/count badges per node without affecting Architecture Mode. Disable via `Integrations__Jira__Enabled=false` to verify core `M2`–`M5C` workflows degrade cleanly.
 
+## Live Status Monitoring Adapter (`M7`, Opt-In Fixture-First)
+
+Open **Live Status & Checks** from the Governance sidebar (`/live-status`) or switch the operating mode on `/diagram` from **Architecture Mode** (default) to **Live Status**:
+- **Architecture Mode default (`AC-016`):** Live Status is **OFF by default**. Diagrams always open in Architecture Mode with logical flows and zero default `"Healthy"` labels. Disabling the adapter (`Integrations__LiveStatus__Enabled=false`) or encountering an adapter outage leaves all `M2`–`M6` workflows unaffected.
+- **Central read-only fixture adapter (`DEC-AGY-02`, `OQ-13`):** Backed by `ILiveStatusMonitoringAdapter` + 100% synthetic `SyntheticMonitoringFixtureAdapter` (`Integrations:LiveStatus:ConnectorMode=SyntheticFixture`) with zero network scans, direct host probes, SSH, remediation, or live credentials. Object-to-check mappings are stored separately in `monitoring_check_mappings` without mutating canonical `catalog_objects` or published diagrams.
+- **Deterministic normalization & explicit freshness:** Fresh mapped observations normalize to `Operational`, `Degraded`, `Unavailable`, or `Maintenance` with explicit `Observed at` and `Fetched at` UTC timestamps and worst-case multi-check rollup (`Unavailable > Degraded > Unknown > Maintenance > Operational`). Expired TTL payloads or adapter outages transition deterministically to **`Unknown`**; unmapped objects display **`Unmonitored`** — `Healthy` is never inferred.
+
 ## Repository Structure
 
-- `backend/` — `.NET 10` modular monolith (`Domain`, `Infrastructure` with EF Core PostgreSQL migrations, `M2`–`M6` seeders, and fixture Jira connector, `Api`, `Tests`).
-- `frontend/` — React 19 + TypeScript (Vite) application with unified React Flow graph engine (`src/graph/`), ASH Corporate Light/Dark design tokens (`src/ash-theme.css`), `EN`/`HY`/`RU` translations (`src/i18n/translations/`), and routes `/`, `/architecture`, `/diagram`, `/enterprise-map`, `/dependency-explorer`, `/browse`, `/object-detail`, `/builder`, `/catalog`, `/design-tools`, `/tech-debt`.
+- `backend/` — `.NET 10` modular monolith (`Domain`, `Infrastructure` with EF Core PostgreSQL migrations, `M2`–`M7` seeders, fixture Jira connector, and fixture Live Status monitoring adapter, `Api`, `Tests`).
+- `frontend/` — React 19 + TypeScript (Vite) application with unified React Flow graph engine (`src/graph/`), ASH Corporate Light/Dark design tokens (`src/ash-theme.css`), `EN`/`HY`/`RU` translations (`src/i18n/translations/`), and routes `/`, `/architecture`, `/diagram`, `/enterprise-map`, `/dependency-explorer`, `/browse`, `/object-detail`, `/builder`, `/catalog`, `/design-tools`, `/tech-debt`, `/live-status`.
 - `docker-compose.yml` & `.env.example` — Repeatable synthetic local PostgreSQL setup (zero real credentials).
 - `AGENTS.md` & `.agents/skills/` — Antigravity rules, role routing, and 12 reusable specialist skills.
 - `docs/` — Planning and architecture documents:

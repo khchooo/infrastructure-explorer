@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { jiraIntegrationApi, objectDetailApi } from '../api/client';
-import type { JiraObjectSummaryDto, ScopedObjectDetailDto } from '../api/types';
+import { jiraIntegrationApi, liveStatusApi, objectDetailApi } from '../api/client';
+import type { JiraObjectSummaryDto, ObjectLiveStatusDto, ScopedObjectDetailDto } from '../api/types';
 import { useLocale } from '../i18n/locales';
+import { getLiveStatusLabel, getLiveStatusToneClass } from './liveStatusHelper';
 import { TopologyIcon } from './TopologyIcons';
 
 export interface ObjectInspectorProps {
@@ -40,9 +41,11 @@ export function ObjectInspector({
   const t = messages.detail;
   const tm = messages.map;
   const tj = messages.jira;
+  const tl = messages.liveStatus;
 
   const [detail, setDetail] = useState<ScopedObjectDetailDto | null>(null);
   const [jiraSummary, setJiraSummary] = useState<JiraObjectSummaryDto | null>(null);
+  const [liveStatus, setLiveStatus] = useState<ObjectLiveStatusDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const closeBtnRef = useRef<HTMLButtonElement>(null);
@@ -79,6 +82,7 @@ export function ObjectInspector({
     setLoading(true);
     setError('');
     setJiraSummary(null);
+    setLiveStatus(null);
     objectDetailApi
       .getScopedDetail(user, objectId)
       .then((data) => {
@@ -103,6 +107,17 @@ export function ObjectInspector({
       })
       .catch(() => {
         if (active) setJiraSummary(null);
+      });
+
+    liveStatusApi
+      .getObjectStatus(user, objectId)
+      .then((ls) => {
+        if (active && typeof ls?.normalizedStatus === 'string' && Array.isArray(ls?.checks)) {
+          setLiveStatus(ls);
+        }
+      })
+      .catch(() => {
+        if (active) setLiveStatus(null);
       });
 
     return () => {
@@ -528,6 +543,63 @@ export function ObjectInspector({
           </>
         )}
 
+        {liveStatus && (
+          <details className="ash-accordion" open data-testid="inspector-live-status">
+            <summary>{tl.inspectorSection}</summary>
+            <div className="ash-acc-content">
+              <div
+                className="inline-row"
+                style={{ justifyContent: 'space-between', gap: 6, marginBottom: 6 }}
+              >
+                <span className={`ash-badge ${getLiveStatusToneClass(liveStatus.normalizedStatus)}`}>
+                  {getLiveStatusLabel(liveStatus.normalizedStatus, tl)}
+                </span>
+                {liveStatus.ageSeconds !== null && liveStatus.freshnessTtlSeconds !== null && (
+                  <small className="muted">
+                    {liveStatus.ageSeconds}s / {liveStatus.freshnessTtlSeconds}s TTL
+                  </small>
+                )}
+              </div>
+              {liveStatus.reason && (
+                <p className="muted" style={{ margin: '4px 0 6px' }}>
+                  {liveStatus.reason}
+                </p>
+              )}
+              <dl className="ash-kv">
+                <div>
+                  <dt>{tl.observedAtLabel}</dt>
+                  <dd>
+                    {liveStatus.observedAtUtc ? new Date(liveStatus.observedAtUtc).toLocaleTimeString() : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{tl.fetchedAtLabel}</dt>
+                  <dd>{new Date(liveStatus.fetchedAtUtc).toLocaleTimeString()}</dd>
+                </div>
+              </dl>
+              {liveStatus.checks.length > 0 && (
+                <ul className="ash-plain-list" style={{ marginTop: 8 }}>
+                  {liveStatus.checks.map((chk) => (
+                    <li key={chk.mappingId} className="ash-api-row">
+                      <strong>{chk.checkDisplayName}</strong>
+                      <small>
+                        {chk.externalCheckId} · {getLiveStatusLabel(chk.normalizedStatus, tl)}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <a
+                href={`/live-status?user=${encodeURIComponent(user)}`}
+                className="ash-crumb-chip"
+                style={{ display: 'inline-block', marginTop: 8 }}
+              >
+                {tl.openConsoleLink} →
+              </a>
+            </div>
+          </details>
+        )}
+
         {extraSections}
 
         <details className="ash-accordion">
@@ -541,10 +613,6 @@ export function ObjectInspector({
               <li>
                 <span>{s.navBia}</span>
                 <span className="ash-nav-pill">OQ-19</span>
-              </li>
-              <li>
-                <span>{s.modeLiveStatus}</span>
-                <span className="ash-nav-pill">M7</span>
               </li>
               <li>
                 <span>{s.modeSimulation}</span>

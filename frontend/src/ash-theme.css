@@ -1084,3 +1084,40 @@ a.btn-primary:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* M7 Live Status normalized state pills (never defaults to Healthy) */
+.ash-live-operational {
+  background: var(--green-bg);
+  color: var(--green);
+  border-color: transparent;
+}
+
+.ash-live-degraded {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border-color: transparent;
+}
+
+.ash-live-unavailable {
+  background: var(--red-bg);
+  color: var(--red);
+  border-color: transparent;
+}
+
+.ash-live-maintenance {
+  background: var(--info-bg);
+  color: var(--cyan);
+  border-color: transparent;
+}
+
+.ash-live-unknown {
+  background: var(--amber-bg);
+  color: var(--amber);
+  border: 1px dashed var(--amber);
+}
+
+.ash-live-unmonitored {
+  background: var(--panel2);
+  color: var(--muted);
+  border: 1px solid var(--line);
+}

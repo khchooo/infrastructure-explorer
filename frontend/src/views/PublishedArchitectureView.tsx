@@ -1,13 +1,16 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { catalogApi, jiraIntegrationApi, portfolioApi, request } from '../api/client';
+import { catalogApi, jiraIntegrationApi, liveStatusApi, portfolioApi, request } from '../api/client';
 import type {
   BuilderZoneDto,
   DevIdentitySummary,
   JiraOverlayBadgeDto,
+  LiveStatusSnapshotResponseDto,
+  ObjectLiveStatusDto,
   PortfolioDomainCardDto,
 } from '../api/types';
 import { AppShell } from '../components/AppShell';
+import { buildLiveStatusTooltip, getLiveStatusLabel } from '../graph/liveStatusHelper';
 import {
   buildReturnHref,
   clearGraphReturnStates,
@@ -185,6 +188,10 @@ function PublishedDiagramWorkspace({
   const [debtOverlayOn, setDebtOverlayOn] = useState(false);
   const [debtOverlayStale, setDebtOverlayStale] = useState(false);
   const [debtBadges, setDebtBadges] = useState<Map<string, JiraOverlayBadgeDto>>(() => new Map());
+  const [liveStatusOn, setLiveStatusOn] = useState(false);
+  const [liveScenario, setLiveScenario] = useState<'baseline' | 'all_stale' | 'outage'>('baseline');
+  const [liveSnapshot, setLiveSnapshot] = useState<LiveStatusSnapshotResponseDto | null>(null);
+  const [liveByObject, setLiveByObject] = useState<Map<string, ObjectLiveStatusDto>>(() => new Map());
 
   const canvasRef = useRef<GraphViewportHandle>(null);
   const returnFocusRef = useRef<HTMLDivElement>(null);
@@ -295,12 +302,43 @@ function PublishedDiagramWorkspace({
     };
   }, [debtOverlayOn, user, version]);
 
+  // Fetch optional Live Status overlay strictly when user opts in (OFF by default, AC-016)
+  const refreshLiveStatus = useCallback(() => {
+    if (!liveStatusOn || !user || !version?.graph.nodes.length) {
+      setLiveSnapshot(null);
+      setLiveByObject(new Map());
+      return () => {};
+    }
+    let active = true;
+    const objectIds = version.graph.nodes.map((n) => n.objectId);
+    liveStatusApi
+      .getSnapshot(user, { objectIds, scenario: liveScenario })
+      .then((res) => {
+        if (!active) return;
+        setLiveSnapshot(res);
+        setLiveByObject(new Map(res.items.map((item) => [item.objectId, item])));
+      })
+      .catch(() => {
+        if (active) {
+          setLiveSnapshot(null);
+          setLiveByObject(new Map());
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [liveStatusOn, liveScenario, user, version]);
+
+  useEffect(() => refreshLiveStatus(), [refreshLiveStatus]);
+
   const currentDiagram = diagrams.find((d) => d.id === diagramId) ?? null;
+  const tl = messages.liveStatus;
 
   const graphNodes = useMemo<GraphNodeInput[]>(
     () =>
       (version?.graph.nodes ?? []).map((n) => {
         const badge = debtOverlayOn ? debtBadges.get(n.objectId) : undefined;
+        const live = liveStatusOn && liveSnapshot?.enabled ? liveByObject.get(n.objectId) : undefined;
         return {
           id: n.objectId,
           x: n.x,
@@ -311,9 +349,13 @@ function PublishedDiagramWorkspace({
           debtCount: badge?.activeDebtCount,
           debtSeverity: badge?.highestSeverity,
           debtStale: badge?.isStale,
+          liveStatus: live?.normalizedStatus,
+          liveStatusLabel: live ? getLiveStatusLabel(live.normalizedStatus, tl) : undefined,
+          liveStatusStale: live?.isStale,
+          liveStatusTooltip: live ? buildLiveStatusTooltip(live, tl) : undefined,
         };
       }),
-    [version, debtOverlayOn, debtBadges],
+    [version, debtOverlayOn, debtBadges, liveStatusOn, liveSnapshot?.enabled, liveByObject, tl],
   );
 
   const graphEdges = useMemo<GraphEdgeInput[]>(
@@ -432,13 +474,23 @@ function PublishedDiagramWorkspace({
 
         <div className="inline-row">
           <fieldset className="ash-segmented" aria-label="Operating mode">
-            <button type="button" aria-pressed={true}>
+            <button
+              type="button"
+              aria-pressed={!liveStatusOn}
+              onClick={() => setLiveStatusOn(false)}
+              data-testid="mode-architecture-btn"
+            >
               {s.modeArchitecture}
             </button>
             <button type="button" aria-pressed={false} disabled title={s.milestoneUpcomingCopy}>
               {s.modeSimulation}
             </button>
-            <button type="button" aria-pressed={false} disabled title={s.milestoneUpcomingCopy}>
+            <button
+              type="button"
+              aria-pressed={liveStatusOn}
+              onClick={() => setLiveStatusOn(true)}
+              data-testid="mode-live-status-btn"
+            >
               {s.modeLiveStatus}
             </button>
           </fieldset>
@@ -472,6 +524,57 @@ function PublishedDiagramWorkspace({
           )}
         </div>
       </section>
+
+      {liveStatusOn && liveSnapshot && (
+        <section
+          className={`banner ${!liveSnapshot.enabled || !liveSnapshot.adapterAvailable ? 'banner-warn' : 'banner-ok'}`}
+          role="status"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginBottom: 12,
+          }}
+          data-testid="live-status-overlay-banner"
+        >
+          <div>
+            <strong>
+              {!liveSnapshot.enabled
+                ? tl.disabledBanner
+                : !liveSnapshot.adapterAvailable
+                  ? tl.outageBanner
+                  : tl.activeOverlayBanner}
+            </strong>
+            <div style={{ fontSize: '0.78rem', marginTop: 2 }}>
+              {liveSnapshot.sourceName} · {tl.fetchedAtLabel}:{' '}
+              {new Date(liveSnapshot.fetchedAtUtc).toLocaleTimeString()}
+            </div>
+          </div>
+          {liveSnapshot.enabled && (
+            <div className="inline-row" style={{ gap: 8 }}>
+              <select
+                aria-label={tl.scenarioLabel}
+                value={liveScenario}
+                onChange={(e) => setLiveScenario(e.target.value as 'baseline' | 'all_stale' | 'outage')}
+                data-testid="diagram-live-scenario-select"
+              >
+                <option value="baseline">{tl.scenarioBaseline}</option>
+                <option value="all_stale">{tl.scenarioAllStale}</option>
+                <option value="outage">{tl.scenarioOutage}</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => refreshLiveStatus()}
+                data-testid="diagram-live-refresh-btn"
+              >
+                {tl.refreshBtn}
+              </button>
+            </div>
+          )}
+        </section>
+      )}
 
       {error && (
         <p className="banner banner-error" role="alert">

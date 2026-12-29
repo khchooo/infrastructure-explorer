@@ -17,6 +17,10 @@ import type {
   JiraOverlayResponseDto,
   JiraSyncResultDto,
   JiraTechDebtResponseDto,
+  LiveStatusAdapterHealthDto,
+  LiveStatusSnapshotResponseDto,
+  MonitoringCheckMappingDto,
+  ObjectLiveStatusDto,
   ObjectTypeDto,
   PortfolioOverviewDto,
   RelationshipDto,
@@ -300,5 +304,59 @@ export const jiraIntegrationApi = {
         dryRun: body.dryRun ?? false,
         scenario: body.scenario ?? 'baseline',
       }),
+    }),
+};
+
+export const liveStatusApi = {
+  getHealth: (userId: string) =>
+    request<LiveStatusAdapterHealthDto>('/api/v1/integrations/live-status/health', userId),
+
+  getSnapshot: (
+    userId: string,
+    params?: { objectIds?: string[]; scenario?: 'baseline' | 'all_stale' | 'outage' },
+  ) => {
+    const qs = new URLSearchParams();
+    for (const id of params?.objectIds ?? []) {
+      qs.append('objectIds', id);
+    }
+    if (params?.scenario) qs.set('scenario', params.scenario);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<LiveStatusSnapshotResponseDto>(
+      `/api/v1/integrations/live-status/objects${suffix}`,
+      userId,
+    );
+  },
+
+  getObjectStatus: (userId: string, objectId: string, scenario?: 'baseline' | 'all_stale' | 'outage') => {
+    const suffix = scenario ? `?scenario=${encodeURIComponent(scenario)}` : '';
+    return request<ObjectLiveStatusDto>(
+      `/api/v1/integrations/live-status/objects/${objectId}${suffix}`,
+      userId,
+    );
+  },
+
+  listMappings: (userId: string, objectId?: string) => {
+    const suffix = objectId ? `?objectId=${encodeURIComponent(objectId)}` : '';
+    return request<MonitoringCheckMappingDto[]>(`/api/v1/integrations/live-status/mappings${suffix}`, userId);
+  },
+
+  upsertMapping: (
+    userId: string,
+    body: {
+      objectId: string;
+      externalCheckId: string;
+      checkDisplayName: string;
+      freshnessTtlSeconds: number;
+      sourceName?: string;
+    },
+  ) =>
+    request<MonitoringCheckMappingDto>('/api/v1/integrations/live-status/mappings', userId, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  deleteMapping: (userId: string, mappingId: string) =>
+    request<boolean>(`/api/v1/integrations/live-status/mappings/${mappingId}`, userId, {
+      method: 'DELETE',
     }),
 };
