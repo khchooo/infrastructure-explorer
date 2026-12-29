@@ -80,7 +80,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M3 — Architecture Builder with Draft and Publish Workflow *(Initial Usable Release — Core)*
+### M3 — Architecture Builder with Draft and Publish Workflow *(Completed in PR #5)*
 - **Goal:** Deliver the interactive visual Architecture Builder allowing editors to create/reuse canonical objects on diagrams, connect them with typed directional relationships, arrange layouts, and publish immutable diagram versions safely.
 - **Dependencies:** `M2` completed; `OQ-03c` (graph library) and `OQ-02`/`OQ-09` (publication/review policy) confirmed.
 - **Deliverables:**

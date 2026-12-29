@@ -64,7 +64,11 @@ public sealed class ExplorerApiFactory : WebApplicationFactory<Program>, IAsyncL
     }
 }
 
-public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : IClassFixture<ExplorerApiFactory>
+[CollectionDefinition("Database")]
+public sealed class DatabaseCollection : ICollectionFixture<ExplorerApiFactory>;
+
+[Collection("Database")]
+public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory)
 {
     [Fact]
     public async Task Builder_Separates_Placement_Draft_And_Immutable_Publication()

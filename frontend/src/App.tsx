@@ -10,6 +10,7 @@ import type {
 } from './api/types';
 import { en } from './i18n/en';
 import { builderText } from './i18n/builder';
+import { enterpriseMapText } from './i18n/enterpriseMap';
 
 const CLASSIFICATION_OPTIONS = ['Internal', 'Restricted', 'HighlyRestricted'] as const;
 
@@ -339,7 +340,10 @@ export default function App() {
         {en.skipToCatalog}
       </a>
       <header className="topbar">
-        <a href="/builder">{builderText.title}</a>
+        <nav className="inline-row" aria-label="Primary">
+          <a href="/builder">{builderText.title}</a>
+          <a href="/enterprise-map">{enterpriseMapText.title}</a>
+        </nav>
         <div className="brand">
           <h1>{en.appTitle}</h1>
           <small>{en.appSubtitle}</small>

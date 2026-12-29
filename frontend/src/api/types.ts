@@ -162,3 +162,75 @@ export interface ApiErrorPayload {
   message: string;
   detail?: string;
 }
+
+export interface NodeProvenanceDto {
+  diagramId: string;
+  diagramTitle: string;
+  workspaceId: string;
+  workspaceKey: string;
+  releaseId: string;
+  releaseVersion: number;
+}
+
+export interface EdgeProvenanceDto extends NodeProvenanceDto {
+  publishedAtUtc: string;
+}
+
+export interface EnterpriseMapNodeDto {
+  objectId: string;
+  objectKey: string;
+  title: string;
+  objectTypeKey: string;
+  category: string;
+  workspaceId: string;
+  workspaceKey: string;
+  ownerTeam: string;
+  classification: string;
+  isReusedAcrossDiagrams: boolean;
+  isReusedViaGrant: boolean;
+  publishedDiagramCount: number;
+  upstreamCount: number;
+  downstreamCount: number;
+  hasMoreUpstream: boolean;
+  hasMoreDownstream: boolean;
+  provenance: NodeProvenanceDto[];
+}
+
+export interface EnterpriseMapEdgeDto {
+  relationshipId: string;
+  relationshipKey: string;
+  sourceObjectId: string;
+  targetObjectId: string;
+  relationshipTypeKey: string;
+  relationshipTypeName: string;
+  category: string;
+  protocol: string;
+  channelOrPort: string;
+  criticality: string;
+  style: 'solid' | 'dashed' | 'animated';
+  provenance: EdgeProvenanceDto[];
+}
+
+export interface EnterpriseMapBoundsDto {
+  maxNodes: number;
+  maxDepth: number;
+  direction: 'both' | 'upstream' | 'downstream';
+}
+
+export interface EnterpriseMapResponseDto {
+  mode: string;
+  nodes: EnterpriseMapNodeDto[];
+  edges: EnterpriseMapEdgeDto[];
+  truncated: boolean;
+  appliedBounds: EnterpriseMapBoundsDto;
+}
+
+export interface EnterpriseMapSearchHitDto {
+  objectId: string;
+  objectKey: string;
+  title: string;
+  objectTypeKey: string;
+  category: string;
+  workspaceKey: string;
+  publishedDiagramCount: number;
+}

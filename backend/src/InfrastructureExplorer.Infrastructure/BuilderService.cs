@@ -241,14 +241,16 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
                     return Conflict();
                 }
                 releaseId = Guid.NewGuid();
+                var publishedAt = DateTime.UtcNow;
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    INSERT INTO builder_releases (id, diagram_id, version, request_key, publisher, snapshot)
-                    VALUES ({releaseId.Value}, {id}, {row.Version}, {publishKey}, {user.UserId}, CAST({snapshot} AS jsonb))
+                    INSERT INTO builder_releases (id, diagram_id, version, request_key, publisher, published_at, snapshot)
+                    VALUES ({releaseId.Value}, {id}, {row.Version}, {publishKey}, {user.UserId}, {publishedAt}, CAST({snapshot} AS jsonb))
                     """, ct);
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     UPDATE builder_diagrams SET active_release = {releaseId.Value}, version = version + 1,
                         submitted_by = NULL, approved_by = NULL, approved_snapshot = NULL WHERE id = {id}
                     """, ct);
+                await SyncPublishedIndexAsync(id, releaseId.Value, row.Version, publishedAt, row.WorkspaceId, graph, ct);
                 result = new(row.Version, graph, releaseId, "Published", false);
                 break;
             default:
@@ -317,6 +319,45 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
     private static BuilderDraft References(BuilderGraph graph) => new(
         [.. graph.Nodes.Select(n => new BuilderPlacement(n.ObjectId, n.X, n.Y))],
         [.. graph.Edges.Select(e => new BuilderLink(e.RelationshipId, e.Style))]);
+
+    private async Task SyncPublishedIndexAsync(
+        Guid diagramId, Guid releaseId, int releaseVersion, DateTime publishedAt, Guid workspaceId, BuilderGraph graph, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DELETE FROM published_diagram_edges WHERE diagram_id = {diagramId};
+            DELETE FROM published_diagram_nodes WHERE diagram_id = {diagramId};
+            """, ct);
+
+        if (graph.Nodes.Length > 0)
+        {
+            var objectIds = graph.Nodes.Select(n => n.ObjectId).ToArray();
+            var classifications = graph.Nodes.Select(n => n.Classification).ToArray();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO published_diagram_nodes (
+                    diagram_id, release_id, release_version, workspace_id, object_id, snapshot_classification)
+                SELECT {diagramId}, {releaseId}, {releaseVersion}, {workspaceId}, u.object_id, u.classification
+                FROM unnest({objectIds}::uuid[], {classifications}::integer[]) AS u(object_id, classification)
+                """, ct);
+        }
+
+        if (graph.Edges.Length > 0)
+        {
+            var relIds = graph.Edges.Select(e => e.RelationshipId).ToArray();
+            var sourceIds = graph.Edges.Select(e => e.SourceId).ToArray();
+            var targetIds = graph.Edges.Select(e => e.TargetId).ToArray();
+            var styles = graph.Edges.Select(e => e.Style).ToArray();
+            var classifications = graph.Edges.Select(e => e.Classification).ToArray();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO published_diagram_edges (
+                    diagram_id, release_id, release_version, published_at, workspace_id,
+                    relationship_id, source_object_id, target_object_id, flow_style, snapshot_classification)
+                SELECT {diagramId}, {releaseId}, {releaseVersion}, {publishedAt}, {workspaceId},
+                    u.relationship_id, u.source_id, u.target_id, u.style, u.classification
+                FROM unnest({relIds}::uuid[], {sourceIds}::uuid[], {targetIds}::uuid[], {styles}::varchar[], {classifications}::integer[])
+                    AS u(relationship_id, source_id, target_id, style, classification)
+                """, ct);
+        }
+    }
 
     private Task Audit(UserContext user, DiagramRow row, string action, CancellationToken ct) =>
         Audit(user, row.Id, row.WorkspaceId, row.Version, action, ct);

@@ -17,6 +17,7 @@ builder.Services.AddScoped<RequestUserAccessor>();
 builder.Services.AddScoped<AuthorizationPolicyService>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<BuilderService>();
+builder.Services.AddScoped<EnterpriseMapService>();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
@@ -57,7 +58,8 @@ if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
     if (args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
     {
         await SyntheticSeedData.SeedAsync(db);
-        Console.WriteLine("Synthetic M2 seed data applied idempotently.");
+        await SyntheticSeedData.SeedPublishedWalkthroughDiagramsAsync(db);
+        Console.WriteLine("Synthetic M2-M4 seed data applied idempotently.");
     }
 
     return;
@@ -106,6 +108,40 @@ diagrams.MapPost("/{id:guid}/{action:regex(^(submit|approve|publish)$)}", async 
 });
 v1.MapGet("/objects/{id:guid}/where-used", async (Guid id, RequestUserAccessor user, BuilderService builderService, CancellationToken ct) =>
     Results.Ok(await builderService.WhereUsedAsync(user.CurrentUser!, id, ct)));
+
+var enterpriseMap = v1.MapGroup("/enterprise-map");
+enterpriseMap.MapGet("/", async (
+    string? search,
+    Guid? workspaceId,
+    string[]? category,
+    string? relationshipType,
+    int? limit,
+    RequestUserAccessor user,
+    EnterpriseMapService mapService,
+    CancellationToken ct) =>
+    ToHttpResult(await mapService.GetOverviewAsync(user.CurrentUser!, search, workspaceId, category, relationshipType, limit, ct)));
+enterpriseMap.MapGet("/dependencies/{objectId:guid}", async (
+    Guid objectId,
+    string? direction,
+    int? depth,
+    string[]? category,
+    string? relationshipType,
+    Guid[]? excludeObjectIds,
+    int? limit,
+    RequestUserAccessor user,
+    EnterpriseMapService mapService,
+    CancellationToken ct) =>
+    ToHttpResult(await mapService.GetDependenciesAsync(
+        user.CurrentUser!, objectId, direction, depth, category, relationshipType, excludeObjectIds, limit, ct)));
+enterpriseMap.MapGet("/search", async (
+    string? q,
+    Guid? workspaceId,
+    string[]? category,
+    int? limit,
+    RequestUserAccessor user,
+    EnterpriseMapService mapService,
+    CancellationToken ct) =>
+    ToHttpResult(await mapService.SearchAsync(user.CurrentUser!, q, workspaceId, category, limit, ct)));
 
 if (app.Environment.IsDevelopment() && authOptions.EnableSyntheticDevAuth)
 {
