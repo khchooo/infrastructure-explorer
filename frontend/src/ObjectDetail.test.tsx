@@ -48,7 +48,11 @@ vi.mock('@xyflow/react', () => ({
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  localStorage.clear();
+  try {
+    globalThis.localStorage?.clear?.();
+  } catch {
+    // Ignore restricted/absent localStorage in Node 26 test runners.
+  }
   setActiveLocale('en');
 });
 
