@@ -22,7 +22,9 @@ import type {
   ScopedInternalEdgeDto,
   ScopedObjectDetailDto,
 } from './api/types';
-import { LocaleSwitcher, useLocale } from './i18n/locales';
+import { AppShell } from './components/AppShell';
+import { useLocale } from './i18n/locales';
+import { useTheme } from './theme';
 import '@xyflow/react/dist/style.css';
 import './object-detail.css';
 
@@ -49,11 +51,11 @@ type InternalNodeData = {
 const AI_AGENT_OBJECT_ID = '22222222-2222-2222-2222-222222222204';
 
 const COLORS: Record<string, string> = {
-  access: '#7daeff',
-  api: '#45e7ff',
-  data: '#4ee7b5',
-  auth: '#bc96ff',
-  events: '#ff82d9',
+  access: '#0A64C8',
+  api: '#0050A1',
+  data: '#A15C0B',
+  auth: '#6145A3',
+  events: '#087B83',
 };
 
 const InternalChildNode = memo(function InternalChildNode({ data }: NodeProps<Node<InternalNodeData>>) {
@@ -135,7 +137,7 @@ function computeInternalPositions(
 }
 
 export default function ObjectDetail() {
-  const { locale, setLocale, messages } = useLocale();
+  const { messages } = useLocale();
   const t = messages.detail;
   const tc = messages.common;
   const urlParams = useMemo(() => new URLSearchParams(location.search), []);
@@ -168,7 +170,7 @@ export default function ObjectDetail() {
     : returnFrom === 'builder'
       ? `/builder?user=${encodeURIComponent(user)}`
       : returnFrom === 'catalog'
-        ? '/'
+        ? '/catalog'
         : '';
 
   const externalBackLabel = returnMapToken
@@ -178,56 +180,47 @@ export default function ObjectDetail() {
       : t.backToCatalog;
 
   return (
-    <div className="app-shell odetail">
-      <a className="skip-link" href="#object-detail-content">
-        {t.skipToDetail}
-      </a>
-      <header className="topbar">
-        <div>
-          <nav className="odetail-nav" aria-label={tc.navPrimary}>
-            <a href="/">{tc.catalog}</a>
-            <a href="/builder">{tc.builder}</a>
-            <a href="/enterprise-map">{tc.enterpriseMap}</a>
-            {externalBackHref && (
-              <a href={externalBackHref} className="pill" data-testid="detail-external-back">
-                ← {externalBackLabel}
-              </a>
-            )}
-          </nav>
-          <h1>{t.title}</h1>
-        </div>
-        <div className="topbar-controls">
-          <span className="pill">{t.architecturePill}</span>
-          <span className="pill pill-warn">{tc.syntheticBadge}</span>
-          <LocaleSwitcher locale={locale} onChange={setLocale} label={tc.languageLabel} />
-          <label>
-            {tc.identity}
-            <select aria-label={tc.identity} value={user} onChange={(e) => setUser(e.target.value)}>
-              {identities.map((item) => (
-                <option key={item.userId} value={item.userId}>
-                  {item.displayName}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      </header>
-      {error && (
-        <p className="banner banner-error" role="alert">
-          {error}
-        </p>
-      )}
-      {user && (
-        <ReactFlowProvider key={user}>
-          <ObjectDetailWorkspace user={user} initialObjectId={initialObjectId} />
-        </ReactFlowProvider>
-      )}
-    </div>
+    <AppShell
+      activePath="/object-detail"
+      breadcrumb={t.title}
+      skipToId="object-detail-content"
+      skipLabel={t.skipToDetail}
+      identities={identities}
+      user={user}
+      onUserChange={setUser}
+      extraTopControls={
+        externalBackHref ? (
+          <a href={externalBackHref} className="pill" data-testid="detail-external-back">
+            ← {externalBackLabel}
+          </a>
+        ) : undefined
+      }
+    >
+      <div className="odetail">
+        <section className="ash-hero">
+          <div>
+            <span className="eyebrow">{t.architecturePill}</span>
+            <h1>{t.title}</h1>
+          </div>
+        </section>
+        {error && (
+          <p className="banner banner-error" role="alert">
+            {error}
+          </p>
+        )}
+        {user && (
+          <ReactFlowProvider key={user}>
+            <ObjectDetailWorkspace user={user} initialObjectId={initialObjectId} />
+          </ReactFlowProvider>
+        )}
+      </div>
+    </AppShell>
   );
 }
 
 function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initialObjectId: string }) {
   const { messages } = useLocale();
+  const { theme } = useTheme();
   const t = messages.detail;
 
   const [catalogObjects, setCatalogObjects] = useState<CatalogObjectSummary[]>([]);
@@ -382,9 +375,10 @@ function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initia
   const flowEdges: Edge[] = useMemo(
     () =>
       (detail?.internalEdges ?? []).map((edge) => {
-        const stroke = COLORS[edge.category] ?? '#7daeff';
+        const stroke = COLORS[edge.category] ?? '#0A64C8';
         return {
           id: edge.relationshipId,
+          type: 'smoothstep',
           source: edge.sourceObjectId,
           target: edge.targetObjectId,
           label: edge.protocol
@@ -584,12 +578,12 @@ function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initia
                     {t.noInternalChildren}
                   </p>
                 ) : (
-                  <div className="odetail-canvas">
+                  <div className="odetail-canvas ash-graph-canvas">
                     <ReactFlow
                       nodes={flowNodes}
                       edges={flowEdges}
                       nodeTypes={NODE_TYPES}
-                      colorMode="dark"
+                      colorMode={theme}
                       fitView
                       onlyRenderVisibleElements
                       nodesDraggable={false}

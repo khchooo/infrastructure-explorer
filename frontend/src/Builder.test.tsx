@@ -30,6 +30,7 @@ vi.mock('@xyflow/react', () => ({
   Background: () => null,
   Controls: () => null,
   MiniMap: () => null,
+  Position: { Left: 'left', Right: 'right' },
   MarkerType: { ArrowClosed: 'arrowclosed' },
   useReactFlow: () => ({ screenToFlowPosition: vi.fn(), fitView: vi.fn() }),
 }));

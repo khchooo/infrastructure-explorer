@@ -7,10 +7,11 @@ namespace InfrastructureExplorer.Infrastructure;
 
 public sealed record BuilderPlacement(Guid ObjectId, double X, double Y);
 public sealed record BuilderLink(Guid RelationshipId, string Style);
-public sealed record BuilderDraft(BuilderPlacement[] Placements, BuilderLink[] Links);
+public sealed record BuilderZone(string Id, string Label, double X, double Y, double Width, double Height, string? Color = null);
+public sealed record BuilderDraft(BuilderPlacement[] Placements, BuilderLink[] Links, BuilderZone[]? Zones = null);
 public sealed record BuilderNode(Guid ObjectId, double X, double Y, string Key, string Title, string Category, int Revision, int Classification);
 public sealed record BuilderEdge(Guid RelationshipId, Guid SourceId, Guid TargetId, string Type, string Category, string Style, int Revision, int Classification);
-public sealed record BuilderGraph(BuilderNode[] Nodes, BuilderEdge[] Edges);
+public sealed record BuilderGraph(BuilderNode[] Nodes, BuilderEdge[] Edges, BuilderZone[]? Zones = null);
 public sealed record SaveBuilderDraft(int Version, BuilderDraft Draft);
 public sealed record CreateBuilderDiagram(Guid WorkspaceId, string Title, bool FourEyes);
 public sealed record BuilderTransition(int Version, Guid? RequestKey);
@@ -21,7 +22,7 @@ public sealed record BuilderRelease(Guid Id, int Version, DateTime PublishedAt);
 public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyService policy)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private static readonly BuilderDraft Empty = new([], []);
+    private static readonly BuilderDraft Empty = new([], [], []);
 
     public async Task<DiagramListItem[]> ListAsync(UserContext user, CancellationToken ct)
     {
@@ -271,6 +272,34 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
         {
             return null;
         }
+        var rawZones = draft.Zones ?? [];
+        if (rawZones.Length > 30
+            || rawZones.Any(z => z is null
+                || string.IsNullOrWhiteSpace(z.Id) || z.Id.Trim().Length > 64
+                || string.IsNullOrWhiteSpace(z.Label) || z.Label.Trim().Length > 120
+                || !double.IsFinite(z.X) || !double.IsFinite(z.Y)
+                || !double.IsFinite(z.Width) || !double.IsFinite(z.Height)
+                || Math.Abs(z.X) > 100_000 || Math.Abs(z.Y) > 100_000
+                || z.Width < 120 || z.Width > 10_000
+                || z.Height < 80 || z.Height > 10_000
+                || (z.Color is not null && z.Color.Trim().Length > 32)))
+        {
+            return null;
+        }
+        var zones = rawZones
+            .Select(z => new BuilderZone(
+                z.Id.Trim(),
+                z.Label.Trim(),
+                z.X,
+                z.Y,
+                z.Width,
+                z.Height,
+                string.IsNullOrWhiteSpace(z.Color) ? null : z.Color.Trim()))
+            .ToArray();
+        if (zones.Select(z => z.Id).Distinct(StringComparer.Ordinal).Count() != zones.Length)
+        {
+            return null;
+        }
         var ids = draft.Placements.Select(p => p.ObjectId).ToArray();
         var relationIds = draft.Links.Select(p => p.RelationshipId).ToArray();
         if (ids.Distinct().Count() != ids.Length || relationIds.Distinct().Count() != relationIds.Length)
@@ -313,12 +342,14 @@ public sealed class BuilderService(ExplorerDbContext db, AuthorizationPolicyServ
                 var r = relations[p.RelationshipId];
                 return new BuilderEdge(r.Id, r.SourceObjectId, r.TargetObjectId, r.RelationshipType.Name,
                     r.RelationshipType.DefaultFlowCategory, p.Style, r.RowVersion, (int)r.Classification);
-            })]);
+            })],
+            zones);
     }
 
     private static BuilderDraft References(BuilderGraph graph) => new(
         [.. graph.Nodes.Select(n => new BuilderPlacement(n.ObjectId, n.X, n.Y))],
-        [.. graph.Edges.Select(e => new BuilderLink(e.RelationshipId, e.Style))]);
+        [.. graph.Edges.Select(e => new BuilderLink(e.RelationshipId, e.Style))],
+        graph.Zones ?? []);
 
     private async Task SyncPublishedIndexAsync(
         Guid diagramId, Guid releaseId, int releaseVersion, DateTime publishedAt, Guid workspaceId, BuilderGraph graph, CancellationToken ct)

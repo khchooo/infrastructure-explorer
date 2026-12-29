@@ -9,7 +9,9 @@ import type {
   DevIdentitySummary,
   EnterpriseMapResponseDto,
   EnterpriseMapSearchHitDto,
+  GlobalSearchResultDto,
   ObjectTypeDto,
+  PortfolioOverviewDto,
   RelationshipDto,
   RelationshipTypeDto,
   ReuseGrantDto,
@@ -212,4 +214,15 @@ export const objectDetailApi = {
       method: 'POST',
       body: JSON.stringify({ consumerObjectId, usagePurpose }),
     }),
+};
+
+export const portfolioApi = {
+  getOverview: (userId: string) => request<PortfolioOverviewDto>('/api/v1/portfolio/overview', userId),
+
+  globalSearch: (userId: string, q: string, limit = 12) => {
+    const qs = new URLSearchParams();
+    if (q.trim()) qs.set('q', q.trim());
+    qs.set('limit', String(limit));
+    return request<GlobalSearchResultDto>(`/api/v1/search?${qs.toString()}`, userId);
+  },
 };

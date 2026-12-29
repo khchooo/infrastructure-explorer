@@ -23,7 +23,9 @@ import type {
   RelationshipTypeDto,
   WorkspaceDto,
 } from './api/types';
-import { LocaleSwitcher, useLocale } from './i18n/locales';
+import { AppShell } from './components/AppShell';
+import { useLocale } from './i18n/locales';
+import { useTheme } from './theme';
 import '@xyflow/react/dist/style.css';
 import './enterprise-map.css';
 
@@ -62,11 +64,11 @@ type SavedMapState = {
 const RETURN_STORAGE_PREFIX = 'ie:map-return:';
 
 const COLORS: Record<string, string> = {
-  access: '#7daeff',
-  api: '#45e7ff',
-  data: '#4ee7b5',
-  auth: '#bc96ff',
-  events: '#ff82d9',
+  access: '#0A64C8',
+  api: '#0050A1',
+  data: '#A15C0B',
+  auth: '#6145A3',
+  events: '#087B83',
 };
 
 const EnterpriseNode = memo(function EnterpriseNode({ data }: NodeProps<Node<EnterpriseNodeData>>) {
@@ -202,7 +204,7 @@ function clearSavedReturnStates() {
 }
 
 export default function EnterpriseMap() {
-  const { locale, setLocale, messages } = useLocale();
+  const { messages } = useLocale();
   const t = messages.map;
   const tc = messages.common;
   const [restored, setRestored] = useState<SavedMapState | null>(() => readRestoredState());
@@ -228,60 +230,44 @@ export default function EnterpriseMap() {
   }, [restored, urlParams]);
 
   return (
-    <div className="app-shell emap">
-      <a className="skip-link" href="#enterprise-map-content">
-        {t.skipToMap}
-      </a>
-      <header className="topbar">
-        <div>
-          <nav className="emap-nav" aria-label={tc.navPrimary}>
-            <a href="/">{t.catalog}</a>
-            <a href="/builder">{t.builder}</a>
-            <a href="/object-detail">{tc.objectDetail}</a>
-          </nav>
-          <h1>{t.title}</h1>
-        </div>
-        <div className="topbar-controls">
-          <LocaleSwitcher locale={locale} onChange={setLocale} label={tc.languageLabel} />
-          <span className="pill">{t.architecturePill}</span>
-          <span className="pill pill-warn">{t.synthetic}</span>
-          <label>
-            {t.identity}
-            <select
-              aria-label={t.identity}
-              value={user}
-              onChange={(event) => {
-                clearSavedReturnStates();
-                setRestored(null);
-                if (location.search) {
-                  history.replaceState(null, '', '/enterprise-map');
-                }
-                setUser(event.target.value);
-              }}
-            >
-              {identities.map((item) => (
-                <option key={item.userId} value={item.userId}>
-                  {item.displayName}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      </header>
-      {error && (
-        <p className="banner banner-error" role="alert">
-          {error}
-        </p>
-      )}
-      {user && (
-        <ReactFlowProvider key={user}>
-          <EnterpriseMapWorkspace
-            user={user}
-            initialRestore={restored && restored.user === user ? restored : null}
-          />
-        </ReactFlowProvider>
-      )}
-    </div>
+    <AppShell
+      activePath="/enterprise-map"
+      breadcrumb={t.title}
+      skipToId="enterprise-map-content"
+      skipLabel={t.skipToMap}
+      identities={identities}
+      user={user}
+      onUserChange={(nextUser) => {
+        clearSavedReturnStates();
+        setRestored(null);
+        if (location.search) {
+          history.replaceState(null, '', '/enterprise-map');
+        }
+        setUser(nextUser);
+      }}
+    >
+      <div className="emap">
+        <section className="ash-hero">
+          <div>
+            <span className="eyebrow">{t.architecturePill}</span>
+            <h1>{t.title}</h1>
+          </div>
+        </section>
+        {error && (
+          <p className="banner banner-error" role="alert">
+            {error}
+          </p>
+        )}
+        {user && (
+          <ReactFlowProvider key={user}>
+            <EnterpriseMapWorkspace
+              user={user}
+              initialRestore={restored && restored.user === user ? restored : null}
+            />
+          </ReactFlowProvider>
+        )}
+      </div>
+    </AppShell>
   );
 }
 
@@ -293,6 +279,7 @@ function EnterpriseMapWorkspace({
   initialRestore: SavedMapState | null;
 }) {
   const { messages } = useLocale();
+  const { theme } = useTheme();
   const t = messages.map;
   const categoryList = useMemo(
     () =>
@@ -517,9 +504,10 @@ function EnterpriseMapWorkspace({
   const flowEdges: Edge[] = useMemo(
     () =>
       mapEdges.map((e) => {
-        const stroke = COLORS[e.category] ?? '#7daeff';
+        const stroke = COLORS[e.category] ?? '#0A64C8';
         return {
           id: e.relationshipId,
+          type: 'smoothstep',
           source: e.sourceObjectId,
           target: e.targetObjectId,
           label: e.protocol ? `${e.relationshipTypeName} · ${e.protocol}` : e.relationshipTypeName,
@@ -964,12 +952,12 @@ function EnterpriseMapWorkspace({
               {t.emptyState}
             </p>
           ) : (
-            <div className="emap-canvas">
+            <div className="emap-canvas ash-graph-canvas">
               <ReactFlow
                 nodes={flowNodes}
                 edges={flowEdges}
                 nodeTypes={NODE_TYPES}
-                colorMode="dark"
+                colorMode={theme}
                 fitView
                 onlyRenderVisibleElements
                 nodesDraggable={false}

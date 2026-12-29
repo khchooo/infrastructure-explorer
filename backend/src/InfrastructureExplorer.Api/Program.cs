@@ -19,6 +19,7 @@ builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<BuilderService>();
 builder.Services.AddScoped<EnterpriseMapService>();
 builder.Services.AddScoped<ObjectDetailApiService>();
+builder.Services.AddScoped<PortfolioService>();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
@@ -61,7 +62,8 @@ if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
         await SyntheticSeedData.SeedAsync(db);
         await SyntheticSeedData.SeedEnterpriseAiAgentReferenceAsync(db);
         await SyntheticSeedData.SeedPublishedWalkthroughDiagramsAsync(db);
-        Console.WriteLine("Synthetic M2-M5 seed data applied idempotently.");
+        await SyntheticSeedData.SeedPortfolioDomainsAsync(db);
+        Console.WriteLine("Synthetic M2-M5B seed data applied idempotently.");
     }
 
     return;
@@ -123,6 +125,17 @@ apis.MapPost("/", async (CreateApiContractRequest request, RequestUserAccessor u
 });
 apis.MapPost("/{apiId:guid}/consumers", async (Guid apiId, LinkApiConsumerRequest request, RequestUserAccessor user, ObjectDetailApiService detailService, CancellationToken ct) =>
     ToHttpResult(await detailService.LinkApiConsumerAsync(user.CurrentUser!, apiId, request, ct)));
+
+v1.MapGet("/portfolio/overview", async (HttpContext http, RequestUserAccessor user, PortfolioService portfolio, CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await portfolio.GetOverviewAsync(user.CurrentUser!, ct));
+});
+v1.MapGet("/search", async (string? q, int? limit, HttpContext http, RequestUserAccessor user, PortfolioService portfolio, CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await portfolio.GlobalSearchAsync(user.CurrentUser!, q, limit, ct));
+});
 
 var enterpriseMap = v1.MapGroup("/enterprise-map");
 enterpriseMap.MapGet("/", async (

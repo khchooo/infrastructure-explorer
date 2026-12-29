@@ -1,35 +1,91 @@
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App';
 import { getInitialLocale, TRANSLATIONS } from './i18n/locales';
+import { applyTheme, getInitialTheme } from './theme';
 import './styles.css';
 
+const Overview = lazy(() => import('./views/Overview'));
+const EnterpriseArchitecture = lazy(() => import('./views/EnterpriseArchitecture'));
+const BrowseInfrastructure = lazy(() => import('./views/BrowseInfrastructure'));
+const DesignTools = lazy(() => import('./views/DesignTools'));
+const RoadmapPlaceholder = lazy(() => import('./views/RoadmapPlaceholder'));
+const App = lazy(() => import('./App'));
 const Builder = lazy(() => import('./Builder'));
 const EnterpriseMap = lazy(() => import('./EnterpriseMap'));
 const ObjectDetail = lazy(() => import('./ObjectDetail'));
+
+applyTheme(getInitialTheme());
+
 const root = document.getElementById('root');
 if (!root) {
-  throw new Error('Catalog root element is missing.');
+  throw new Error('Root element is missing.');
 }
 
 const initialMessages = TRANSLATIONS[getInitialLocale()];
+const path = location.pathname;
 
-createRoot(root).render(
-  <StrictMode>
-    {location.pathname === '/builder' ? (
+function renderRoute() {
+  if (path === '/builder') {
+    return (
       <Suspense fallback={<p role="status">{initialMessages.builder.loading}</p>}>
         <Builder />
       </Suspense>
-    ) : location.pathname === '/enterprise-map' ? (
+    );
+  }
+  if (path === '/enterprise-map') {
+    return (
       <Suspense fallback={<p role="status">{initialMessages.map.loading}</p>}>
         <EnterpriseMap />
       </Suspense>
-    ) : location.pathname === '/object-detail' ? (
+    );
+  }
+  if (path === '/object-detail') {
+    return (
       <Suspense fallback={<p role="status">{initialMessages.detail.loading}</p>}>
         <ObjectDetail />
       </Suspense>
-    ) : (
-      <App />
-    )}
-  </StrictMode>,
-);
+    );
+  }
+  if (path === '/catalog') {
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+        <App />
+      </Suspense>
+    );
+  }
+  if (path === '/architecture') {
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+        <EnterpriseArchitecture />
+      </Suspense>
+    );
+  }
+  if (path === '/browse') {
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+        <BrowseInfrastructure />
+      </Suspense>
+    );
+  }
+  if (path === '/design-tools') {
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+        <DesignTools />
+      </Suspense>
+    );
+  }
+  if (path === '/roadmap') {
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+        <RoadmapPlaceholder />
+      </Suspense>
+    );
+  }
+  return (
+    <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+      <Overview />
+    </Suspense>
+  );
+}
+
+createRoot(root).render(<StrictMode>{renderRoute()}</StrictMode>);
