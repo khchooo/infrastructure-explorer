@@ -1,0 +1,26 @@
+# Build outputs
+bin/
+obj/
+out/
+dist/
+*.user
+*.suo
+*.cache
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Local environment secrets (never commit real credentials)
+.env
+.env.local
+appsettings.Local.json
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

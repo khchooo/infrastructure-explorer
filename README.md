@@ -1,28 +1,81 @@
 # Infrastructure Explorer
 
-Internal bank infrastructure catalog, architecture knowledge platform, and interactive architecture map. Currently in **`M0` (Antigravity development workspace setup)** — no application source code or production deployment exists yet.
+Internal bank infrastructure catalog, architecture knowledge platform, and interactive architecture map. Currently implementing **`M2` (Object Catalog & Graph Foundation)** on **React + TypeScript (Vite)**, **ASP.NET Core (.NET 10 LTS)**, and **PostgreSQL 16+**.
 
-## Antigravity Remote Workspace (`M0`)
+## Quick Start (M2 Local / Remote Development)
 
-- `AGENTS.md` — Mandatory repository instructions, product invariants, named orchestrator/specialist role routing, milestone stop gates, and safety/validation rules.
-- `.agents/skills/<skill-name>/SKILL.md` — 12 reusable repository skills (`project-lead`, `business-analysis`, `solution-architecture`, `graph-data-model`, `backend-api`, `frontend-graph-ux`, `integrations`, `live-status`, `security-review`, `qa-review`, `devops-release`, `documentation-localization`).
-- `docs/CODEX_SKILL_PACK.md` — Optional Codex tooling: two opt-in project skills and a security-first rollout guide for external plugins and CLIs.
-- `docs/PROJECT_BRIEF.md` — Product scope, repository audit, data-source separation, Antigravity custom-agent verification, and open decisions.
-- `docs/MILESTONES.md` — Reconciled `M0`–`M8` delivery plan separating the initial usable release from optional Jira Assets/debt (`M6`) and Live Status (`M7`) integrations.
+All fixtures and identities are **100% synthetic** (`Bambuchabank`). Synthetic Dev Auth is strictly refused outside `ASPNETCORE_ENVIRONMENT=Development`.
 
-## Baseline Specification and Reference Files
+### Prerequisites
+- **.NET 10 LTS SDK**
+- **Node.js 26 LTS** and npm
+- **PostgreSQL 16.16** (local instance or `docker compose up -d postgres`)
 
-- `docs/TECHNICAL_REQUIREMENTS.md` — Detailed v1.0 baseline, processes, acceptance cases (`AC-001`–`AC-040`), and delivery gates.
-- `docs/GOVERNANCE_ROADMAP.md` — Proposed v1.1 extension: Jira-centric technical debt, business impact, AS-IS/TO-BE, and strategic governance.
-- `docs/DECISIONS.md` — Established directions, proposed decisions, and open questions (`OQ-01`–`OQ-22`).
-- `docs/IMPLEMENTATION_STATUS.md` — Current milestone tracker, verification evidence, and blockers.
-- `reference/Infrastructure_Explorer_Concept_v4.html` — Standalone visual reference prototype (open locally in a browser; preserved unchanged).
-- `CODEX_FIRST_TASK.md` — Original Codex Cloud M0 prompt (preserved for reference).
-- `Infrastructure_Explorer_Codex_Package.zip` — Original uploaded starter archive (preserved until removal is approved via `OQ-22`).
+### 1. Start PostgreSQL 16
+Using Docker Compose:
+```bash
+docker compose up -d postgres
+```
+For a local PostgreSQL installation, use a dedicated synthetic development instance on port 5432. Set `ConnectionStrings__DefaultConnection` for the API if its local connection differs from the Compose example. The integration fixture resets the dedicated `infra_explorer_test` database.
 
-## Rules and Safety
+### 2. Apply Migrations & Seed Synthetic Data (Idempotent)
+```bash
+dotnet run --project backend/src/InfrastructureExplorer.Api -- --migrate --seed
+```
+Running this command repeatedly is safe: EF Core skips already-applied migrations and the deterministic seeder preserves canonical UUIDs (`SVC-AUTH-TOKEN`, `APP-DIGITAL-BANKING`, `APP-AI-AGENT`, etc.).
 
-- Use **synthetic data only** (Bambuchabank, synthetic Enterprise AI Agent reference product, or generic fictional examples). Never commit real bank names, internal addresses, credentials, or production records.
-- Work one milestone per branch/PR and keep `main` unchanged until reviewed.
-- Architecture Mode is the default; live monitoring and Jira integrations are optional and decoupled.
-- No production access or external deployment from remote sessions.
+### 3. Run the Backend API (`.NET 10`, port `5080`)
+```bash
+ASPNETCORE_ENVIRONMENT=Development dotnet run --project backend/src/InfrastructureExplorer.Api --urls http://127.0.0.1:5080
+```
+
+### 4. Run the Frontend Catalog UI (React + Vite, port `5173`)
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+Open `http://127.0.0.1:5173` (or `http://localhost:5173`). Use the **Synthetic Dev Identity** switcher in the header (`editor-core`, `editor-payments`, `viewer-core`, `admin-sec`) to test workspace scoping, reuse grants, and default-OFF sensitive projection.
+
+### Catalog write behavior
+
+- `POST /api/v1/object-types` accepts a type definition from an identity with Admin access across all workspaces. Declared attributes support strings, numbers, booleans, and enums. On creation and update, the API checks required fields and rejects invalid values.
+- `POST /api/v1/objects/{id}/clone` takes a new key and title, a destination workspace, and an optional parent. It preserves type and classification, copies only attributes explicitly marked cloneable in the type schema, and allocates a new canonical UUID. Editor access to the destination and permission to use the source there are required.
+- Moves, updates, and `POST /api/v1/objects/{id}/retire` require the current row version. On HTTP 409, reload the object before retrying. A retired object retains its identity and stays outside the active catalog.
+- Object detail, mutations, and relationship lookups return the same HTTP 404 for missing and hidden objects. A caller who can read an object receives HTTP 403 when they lack permission for the requested action.
+- Explicit sensitive relationship reveal requests are audited, including requests made through object detail. Audit entries contain the actor, applicable IDs, timestamp, and outcome. Sensitive field values are excluded.
+
+### 5. Rerun Verification Checks
+```bash
+# Backend build + PostgreSQL 16 integration & security test suite
+dotnet test backend/InfrastructureExplorer.slnx --verbosity normal
+
+# Frontend formatting, lint, TypeScript check, build, and Vitest
+cd frontend && npm run format:check && npm run lint && npm run build && npm test
+
+# Verify repeatable migrations + seeding
+dotnet run --project backend/src/InfrastructureExplorer.Api -- --migrate --seed
+```
+
+## Repository Structure
+
+- `backend/` — `.NET 10` modular monolith (`Domain`, `Infrastructure` with EF Core PostgreSQL migrations & seeder, `Api`, `Tests`).
+- `frontend/` — React + TypeScript (Vite) object catalog UI with offline V4 dark-navy styling and externalized `src/i18n/en.ts`.
+- `docker-compose.yml` & `.env.example` — Repeatable synthetic local PostgreSQL setup (zero real credentials).
+- `AGENTS.md` & `.agents/skills/` — Antigravity rules, role routing, and 12 reusable specialist skills.
+- `docs/` — Planning and architecture documents:
+  - `docs/CODEX_SKILL_PACK.md` — Optional Codex tooling and security-first rollout guide.
+  - `docs/PROJECT_BRIEF.md` — Product scope, data-source separation, and open decisions.
+  - `docs/MILESTONES.md` — Delivery plan (`M0`–`M8` + post-pilot `M9` Failure Simulation).
+  - `docs/ARCHITECTURE_BASELINE.md` — M1 prototype audit, `E2E-M1-01` acceptance scenario, core graph/versioning model.
+  - `docs/DECISIONS.md` — Confirmed and open architecture decisions (`OQ-01`–`OQ-22`).
+  - `docs/IMPLEMENTATION_STATUS.md` — Current milestone state, verified command evidence, and blockers.
+  - `docs/TECHNICAL_REQUIREMENTS.md` & `docs/GOVERNANCE_ROADMAP.md` — Detailed v1.0 baseline and v1.1 proposed governance extension.
+- `reference/Infrastructure_Explorer_Concept_v4.html` — Standalone visual reference (preserved unchanged).
+- `CODEX_FIRST_TASK.md` & `Infrastructure_Explorer_Codex_Package.zip` — Preserved starter artifacts.
+
+## Safety Boundaries
+
+- **Synthetic data only:** Never commit real bank names, internal IPs, credentials, or production exports.
+- **Architecture Mode default:** No default `Healthy` status; live monitoring and Jira integrations are optional (`M6`–`M7`).
+- **One milestone per branch/PR:** Keep `main` unchanged until reviewed; no unapproved production deployment.

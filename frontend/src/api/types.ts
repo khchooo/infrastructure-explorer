@@ -1,0 +1,164 @@
+export interface WorkspaceGrant {
+  workspaceId: string;
+  workspaceKey: string;
+  role: 'Viewer' | 'Editor' | 'Admin';
+  clearance: 'Internal' | 'Restricted' | 'HighlyRestricted';
+}
+
+export interface DevIdentitySummary {
+  userId: string;
+  displayName: string;
+  title: string;
+  canRevealSensitive: boolean;
+  workspaceGrants: WorkspaceGrant[];
+}
+
+export interface WorkspaceDto {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  defaultClassification: string;
+  callerRole: 'Viewer' | 'Editor' | 'Admin';
+  callerClearance: 'Internal' | 'Restricted' | 'HighlyRestricted';
+}
+
+export interface ObjectTypeDto {
+  attributeSchemaJson?: string;
+  id: string;
+  key: string;
+  name: string;
+  category: string;
+  allowedParentTypeKeys: string[];
+  schemaVersion: number;
+}
+
+export interface RelationshipTypeDto {
+  id: string;
+  key: string;
+  name: string;
+  allowedSourceTypeKeys: string[];
+  allowedTargetTypeKeys: string[];
+  defaultFlowCategory: string;
+  isDirected: boolean;
+}
+
+export interface CatalogObjectSummary {
+  id: string;
+  objectKey: string;
+  title: string;
+  objectTypeKey: string;
+  objectTypeName: string;
+  category: string;
+  workspaceId: string;
+  workspaceKey: string;
+  workspaceName: string;
+  parentObjectId: string | null;
+  parentObjectKey: string | null;
+  ownerTeam: string;
+  environment: string;
+  classification: 'Internal' | 'Restricted' | 'HighlyRestricted';
+  lifecycle: string;
+  isReusedViaGrant: boolean;
+  hasSensitiveFields: boolean;
+  sensitiveFieldsRevealed: boolean;
+  sensitiveEndpoint: string | null;
+  sensitiveNotes: string | null;
+  rowVersion: number;
+  updatedAtUtc: string;
+}
+
+export interface ChildObjectRef {
+  id: string;
+  objectKey: string;
+  title: string;
+  objectTypeKey: string;
+  category: string;
+  classification: string;
+}
+
+export interface ReuseGrantDto {
+  id: string;
+  objectId: string;
+  objectKey: string;
+  targetWorkspaceId: string;
+  targetWorkspaceKey: string;
+  targetWorkspaceName: string;
+  grantedBy: string;
+  reason: string;
+  isActive: boolean;
+  createdAtUtc: string;
+  expiresAtUtc: string | null;
+}
+
+export interface RelationshipDto {
+  id: string;
+  relationshipKey: string;
+  sourceObjectId: string;
+  sourceObjectKey: string;
+  sourceObjectTitle: string;
+  targetObjectId: string;
+  targetObjectKey: string;
+  targetObjectTitle: string;
+  relationshipTypeKey: string;
+  relationshipTypeName: string;
+  flowCategory: string;
+  workspaceId: string;
+  workspaceKey: string;
+  protocol: string;
+  channelOrPort: string;
+  purpose: string;
+  criticality: string;
+  classification: string;
+  hasSensitiveDetails: boolean;
+  sensitiveFieldsRevealed: boolean;
+  sensitiveDetails: string | null;
+  rowVersion: number;
+}
+
+export interface CatalogObjectDetail {
+  object: CatalogObjectSummary;
+  description: string;
+  attributesJson: string;
+  canEdit: boolean;
+  canManageReuseGrants: boolean;
+  directChildren: ChildObjectRef[];
+  outgoingRelationships: RelationshipDto[];
+  incomingRelationships: RelationshipDto[];
+  reuseGrants: ReuseGrantDto[];
+}
+
+export interface CreateObjectPayload {
+  objectKey: string;
+  title: string;
+  description: string;
+  objectTypeKey: string;
+  workspaceId: string;
+  parentObjectId: string | null;
+  ownerTeam: string;
+  environment: string;
+  classification: 'Internal' | 'Restricted' | 'HighlyRestricted';
+  sensitiveEndpoint?: string | null;
+  sensitiveNotes?: string | null;
+  attributesJson?: string;
+}
+
+export interface CreateRelationshipPayload {
+  relationshipKey: string;
+  sourceObjectId: string;
+  targetObjectId: string;
+  relationshipTypeKey: string;
+  workspaceId: string;
+  protocol: string;
+  channelOrPort: string;
+  purpose: string;
+  criticality: string;
+  classification: 'Internal' | 'Restricted' | 'HighlyRestricted';
+  sensitiveDetails?: string | null;
+}
+
+export interface ApiErrorPayload {
+  code: string;
+  message: string;
+  detail?: string;
+}

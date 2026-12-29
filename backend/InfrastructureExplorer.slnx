@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/InfrastructureExplorer.Api/InfrastructureExplorer.Api.csproj" />
+    <Project Path="src/InfrastructureExplorer.Domain/InfrastructureExplorer.Domain.csproj" />
+    <Project Path="src/InfrastructureExplorer.Infrastructure/InfrastructureExplorer.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/InfrastructureExplorer.Tests/InfrastructureExplorer.Tests.csproj" />
+  </Folder>
+</Solution>

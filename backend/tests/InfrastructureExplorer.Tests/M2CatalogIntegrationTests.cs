@@ -1,0 +1,575 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using InfrastructureExplorer.Api;
+using InfrastructureExplorer.Domain;
+using InfrastructureExplorer.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+
+namespace InfrastructureExplorer.Tests;
+
+public sealed class ExplorerApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    public const string TestConnectionString =
+        "Host=localhost;Port=5432;Database=infra_explorer_test;Username=postgres;Password=postgres";
+
+    public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development");
+        builder.ConfigureAppConfiguration((_, config) =>
+        {
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:DefaultConnection"] = TestConnectionString,
+                ["Auth:EnableSyntheticDevAuth"] = "true",
+                ["Auth:OidcAuthority"] = "",
+            });
+        });
+    }
+
+    public async Task InitializeAsync()
+    {
+        await ResetAndSeedAsync();
+    }
+
+    public async Task ResetAndSeedAsync()
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+        await SyntheticSeedData.SeedAsync(db);
+    }
+
+    public new Task DisposeAsync() => Task.CompletedTask;
+
+    public HttpClient CreateClientAs(string devUserId)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Add(SyntheticDevAuthMiddleware.DevUserHeader, devUserId);
+        return client;
+    }
+}
+
+public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : IClassFixture<ExplorerApiFactory>
+{
+    [Fact]
+    public async Task Object_Type_Schema_Validates_Writes_And_Retirement_Preserves_Identity()
+    {
+        await factory.ResetAndSeedAsync();
+        using var admin = factory.CreateClientAs("admin-sec");
+        using var editor = factory.CreateClientAs("editor-core");
+        var type = new CreateObjectTypeRequest("SyntheticQueue", "Synthetic queue", "data", [],
+            new Dictionary<string, CatalogAttributeRule>
+            {
+                ["capacity"] = new("number", true, null, CopyOnClone: true),
+                ["region"] = new("enum", true, ["north", "south"], CopyOnClone: true),
+            });
+        using var denied = await editor.PostAsJsonAsync("/api/v1/object-types", type);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var typeResponse = await admin.PostAsJsonAsync("/api/v1/object-types", type);
+        Assert.Equal(HttpStatusCode.Created, typeResponse.StatusCode);
+
+        var request = new CreateObjectRequest("QUEUE-SYNTHETIC", "Synthetic queue", "", type.Key,
+            SyntheticSeedData.WsCoreId, null, "QA", "Synthetic", DataClassification.Internal, null, null,
+            """{"capacity":"invalid","region":"north"}""");
+        using var malformedClassification = await editor.PostAsJsonAsync("/api/v1/objects",
+            request with { Classification = (DataClassification)(-1) });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, malformedClassification.StatusCode);
+        using var invalid = await editor.PostAsJsonAsync("/api/v1/objects", request);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
+        using var created = await editor.PostAsJsonAsync("/api/v1/objects",
+            request with { AttributesJson = """{"capacity":5,"region":"north"}""" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var item = (await created.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!.Object;
+
+        using var clone = await editor.PostAsJsonAsync($"/api/v1/objects/{item.Id}/clone",
+            new CloneObjectRequest("QUEUE-CLONE", "Cloned queue", request.WorkspaceId, null));
+        Assert.Equal(HttpStatusCode.Created, clone.StatusCode);
+        var cloned = (await clone.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!;
+        using var attributes = JsonDocument.Parse(cloned.AttributesJson);
+        Assert.Equal(5, attributes.RootElement.GetProperty("capacity").GetInt32());
+
+        using var retired = await editor.PostAsJsonAsync($"/api/v1/objects/{item.Id}/retire",
+            new RetireObjectRequest(item.RowVersion));
+        Assert.Equal(HttpStatusCode.OK, retired.StatusCode);
+        var historical = (await retired.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!.Object;
+        Assert.Equal(item.Id, historical.Id);
+        Assert.Equal("Retired", historical.Lifecycle);
+        var active = await editor.GetFromJsonAsync<List<CatalogObjectSummaryDto>>("/api/v1/objects", ExplorerApiFactory.JsonOptions);
+        Assert.DoesNotContain(active!, entry => entry.Id == item.Id);
+    }
+
+    [Fact]
+    public async Task Catalog_Routes_Reject_Missing_And_Unknown_Identities()
+    {
+        using var anonymous = factory.CreateClient();
+        using var unknown = factory.CreateClientAs("unknown-synthetic-user");
+        foreach (var path in new[] { "/api/v1/objects", "/api/v1/relationships", "/api/v1/object-types" })
+        {
+            using var missingResponse = await anonymous.GetAsync(path);
+            using var invalidResponse = await unknown.GetAsync(path);
+            Assert.Equal(HttpStatusCode.Unauthorized, missingResponse.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, invalidResponse.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Clone_Creates_An_Isolated_Canonical_Object()
+    {
+        await factory.ResetAndSeedAsync();
+        using var client = factory.CreateClientAs("admin-sec");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
+        var source = await db.CatalogObjects.SingleAsync(o => o.ObjectKey == "SVC-AUTH-TOKEN");
+        source.SensitiveNotes = "Synthetic source-only note";
+        source.AttributesJson = """{"externalId":"synthetic-source-only"}""";
+        await db.SaveChangesAsync();
+
+        var request = new CloneObjectRequest("SVC-CLONE", "Synthetic clone", source.WorkspaceId, null);
+        using var response = await client.PostAsJsonAsync($"/api/v1/objects/{source.Id}/clone", request);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var result = (await response.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!;
+        Assert.NotEqual(source.Id, result.Object.Id);
+        Assert.NotEqual(Guid.Empty, result.Object.Id);
+        Assert.Empty(result.ReuseGrants);
+        Assert.Empty(result.IncomingRelationships);
+        Assert.Empty(result.OutgoingRelationships);
+        Assert.Empty(result.DirectChildren);
+        var stored = await db.CatalogObjects.AsNoTracking().SingleAsync(o => o.Id == result.Object.Id);
+        Assert.Equal(source.Classification, stored.Classification);
+        Assert.Null(stored.SensitiveNotes);
+        Assert.Null(stored.SensitiveEndpoint);
+        Assert.Equal("{}", stored.AttributesJson);
+        Assert.Equal("Synthetic source-only note", source.SensitiveNotes);
+
+        using var viewer = factory.CreateClientAs("viewer-core");
+        using var denied = await viewer.PostAsJsonAsync($"/api/v1/objects/{source.Id}/clone",
+            request with { ObjectKey = "DENIED-CLONE" });
+        Assert.False(denied.IsSuccessStatusCode);
+        Assert.False(await db.CatalogObjects.AnyAsync(o => o.ObjectKey == "DENIED-CLONE"));
+    }
+
+    [Fact]
+    public async Task Opposite_Moves_Commit_At_Most_One_Change()
+    {
+        await factory.ResetAndSeedAsync();
+        using var client = factory.CreateClientAs("editor-core");
+        async Task<CatalogObjectSummaryDto> CreateRootAsync(string key)
+        {
+            using var response = await client.PostAsJsonAsync("/api/v1/objects", new CreateObjectRequest(
+                key, key, "", "Service", SyntheticSeedData.WsCoreId, null, "QA", "Synthetic",
+                DataClassification.Internal, null, null, "{}"));
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return (await response.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!.Object;
+        }
+
+        var a = await CreateRootAsync("SVC-RACE-A");
+        var b = await CreateRootAsync("SVC-RACE-B");
+        var responses = await Task.WhenAll(
+            client.PostAsJsonAsync($"/api/v1/objects/{a.Id}/move", new MoveObjectRequest(b.Id, a.RowVersion)),
+            client.PostAsJsonAsync($"/api/v1/objects/{b.Id}/move", new MoveObjectRequest(a.Id, b.RowVersion)));
+        foreach (var response in responses.Where(response => (int)response.StatusCode >= 500))
+        {
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.Fail($"Hierarchy move returned {response.StatusCode}: {body.Split('\n')[0]}");
+        }
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Single(responses, response => response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
+        var records = await db.CatalogObjects.AsNoTracking().Where(o => o.Id == a.Id || o.Id == b.Id).ToListAsync();
+        Assert.Single(records, record => record.ParentObjectId.HasValue && record.RowVersion == 2);
+        Assert.Single(records, record => record.ParentObjectId is null && record.RowVersion == 1);
+        Assert.Equal(1, await db.AuditEvents.CountAsync(audit =>
+            audit.Action == "MOVE_OBJECT" && (audit.TargetId == a.Id || audit.TargetId == b.Id)));
+        var changed = records.Single(record => record.ParentObjectId.HasValue);
+        using var stale = await client.PostAsJsonAsync($"/api/v1/objects/{changed.Id}/move", new MoveObjectRequest(null, 1));
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+    }
+
+    [Fact]
+    public async Task Seed_Is_Idempotent_And_Preserves_Canonical_Ids_For_E2E_M1_01()
+    {
+        await factory.ResetAndSeedAsync();
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
+
+        var beforeIds = await db.CatalogObjects
+            .OrderBy(o => o.ObjectKey)
+            .Select(o => new { o.ObjectKey, o.Id })
+            .ToListAsync();
+
+        // Run seed a second time and verify canonical IDs and counts stay identical.
+        await SyntheticSeedData.SeedAsync(db);
+
+        var afterIds = await db.CatalogObjects
+            .OrderBy(o => o.ObjectKey)
+            .Select(o => new { o.ObjectKey, o.Id })
+            .ToListAsync();
+
+        Assert.Equal(beforeIds, afterIds);
+        Assert.Contains(afterIds, x => x.ObjectKey == "SVC-AUTH-TOKEN" && x.Id == SyntheticSeedData.ObjSvcAuthTokenId);
+        Assert.Contains(afterIds, x => x.ObjectKey == "APP-DIGITAL-BANKING" && x.Id == SyntheticSeedData.ObjAppDigitalBankingId);
+        Assert.Contains(afterIds, x => x.ObjectKey == "APP-AI-AGENT" && x.Id == SyntheticSeedData.ObjAppAiAgentId);
+    }
+
+    [Fact]
+    public async Task Containment_Cycles_Are_Rejected_By_Api_And_Database_Trigger()
+    {
+        await factory.ResetAndSeedAsync();
+        using var client = factory.CreateClientAs("editor-core");
+
+        // Create chain: SVC-CYCLE-A -> SVC-CYCLE-B -> SVC-CYCLE-C
+        var aResp = await client.PostAsJsonAsync("/api/v1/objects", new CreateObjectRequest(
+            "SVC-CYCLE-A", "Cycle Service A", "Synthetic test A", "Service",
+            SyntheticSeedData.WsCoreId, null, "QA", "Synthetic", DataClassification.Internal, null, null, "{}"));
+        Assert.Equal(HttpStatusCode.Created, aResp.StatusCode);
+        var objA = (await aResp.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!.Object;
+
+        var bResp = await client.PostAsJsonAsync("/api/v1/objects", new CreateObjectRequest(
+            "SVC-CYCLE-B", "Cycle Service B", "Synthetic test B", "Service",
+            SyntheticSeedData.WsCoreId, objA.Id, "QA", "Synthetic", DataClassification.Internal, null, null, "{}"));
+        Assert.Equal(HttpStatusCode.Created, bResp.StatusCode);
+        var objB = (await bResp.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!.Object;
+
+        var cResp = await client.PostAsJsonAsync("/api/v1/objects", new CreateObjectRequest(
+            "SVC-CYCLE-C", "Cycle Service C", "Synthetic test C", "Service",
+            SyntheticSeedData.WsCoreId, objB.Id, "QA", "Synthetic", DataClassification.Internal, null, null, "{}"));
+        Assert.Equal(HttpStatusCode.Created, cResp.StatusCode);
+        var objC = (await cResp.Content.ReadFromJsonAsync<CatalogObjectDetailDto>(ExplorerApiFactory.JsonOptions))!.Object;
+
+        // 1. Self-parent attempt rejected (422)
+        var selfMove = await client.PostAsJsonAsync($"/api/v1/objects/{objA.Id}/move", new MoveObjectRequest(objA.Id, objA.RowVersion));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, selfMove.StatusCode);
+        var selfErr = await selfMove.Content.ReadFromJsonAsync<ApiErrorResponse>(ExplorerApiFactory.JsonOptions);
+        Assert.Equal("CONTAINMENT_CYCLE", selfErr!.Code);
+
+        // 2. Multi-hop ancestor cycle attempt (A under C) rejected (422)
+        var cycleMove = await client.PostAsJsonAsync($"/api/v1/objects/{objA.Id}/move", new MoveObjectRequest(objC.Id, objA.RowVersion));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, cycleMove.StatusCode);
+        var cycleErr = await cycleMove.Content.ReadFromJsonAsync<ApiErrorResponse>(ExplorerApiFactory.JsonOptions);
+        Assert.Equal("CONTAINMENT_CYCLE", cycleErr!.Code);
+
+        // 3. Direct SQL bypass attempt MUST still be rejected by PostgreSQL trigger (SQLSTATE 23514)
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
+        var pgEx = await Assert.ThrowsAsync<PostgresException>(async () =>
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE catalog_objects SET \"ParentObjectId\" = {objC.Id} WHERE \"Id\" = {objA.Id}"));
+        Assert.Equal("23514", pgEx.SqlState);
+    }
+
+    [Fact]
+    public async Task Invalid_Relationship_Endpoints_Are_Rejected()
+    {
+        await factory.ResetAndSeedAsync();
+        using var client = factory.CreateClientAs("editor-core");
+
+        // READS_WRITES requires Target to be Database; SVC-AUTH-TOKEN is a Service -> 422
+        var badTarget = await client.PostAsJsonAsync("/api/v1/relationships", new CreateRelationshipRequest(
+            "REL-BAD-01",
+            SyntheticSeedData.ObjAppDigitalBankingId,
+            SyntheticSeedData.ObjSvcAuthTokenId,
+            "READS_WRITES",
+            SyntheticSeedData.WsCoreId,
+            "SQL",
+            "5432",
+            "Invalid target type test",
+            "Standard",
+            DataClassification.Internal,
+            null));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, badTarget.StatusCode);
+        var err = await badTarget.Content.ReadFromJsonAsync<ApiErrorResponse>(ExplorerApiFactory.JsonOptions);
+        Assert.Equal("INVALID_RELATIONSHIP_ENDPOINT", err!.Code);
+
+        // Self-loop relationship rejected (422)
+        var selfLoop = await client.PostAsJsonAsync("/api/v1/relationships", new CreateRelationshipRequest(
+            "REL-BAD-02",
+            SyntheticSeedData.ObjSvcAuthTokenId,
+            SyntheticSeedData.ObjSvcAuthTokenId,
+            "DEPENDS_ON",
+            SyntheticSeedData.WsCoreId,
+            "HTTPS",
+            "443",
+            "Self loop test",
+            "Standard",
+            DataClassification.Internal,
+            null));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, selfLoop.StatusCode);
+    }
+
+    [Fact]
+    public async Task Authorized_CrossWorkspace_Reuse_Works_And_Ungranted_Access_Is_Denied()
+    {
+        await factory.ResetAndSeedAsync();
+        using var paymentsClient = factory.CreateClientAs("editor-payments");
+
+        // Payments editor sees APP-PAYMENT-SWITCH (own workspace) and SVC-AUTH-TOKEN (via GRANT-001),
+        // and does NOT see APP-AI-AGENT (no grant), DB-LEDGER-CORE (Restricted), or SVC-VAULT-HSM (Security).
+        var list = await paymentsClient.GetFromJsonAsync<List<CatalogObjectSummaryDto>>(
+            "/api/v1/objects", ExplorerApiFactory.JsonOptions);
+        Assert.NotNull(list);
+        Assert.Contains(list, o => o.ObjectKey == "APP-PAYMENT-SWITCH" && !o.IsReusedViaGrant);
+        Assert.Contains(list, o => o.ObjectKey == "SVC-AUTH-TOKEN" && o.IsReusedViaGrant);
+        Assert.DoesNotContain(list, o => o.ObjectKey == "APP-AI-AGENT");
+        Assert.DoesNotContain(list, o => o.ObjectKey == "DB-LEDGER-CORE");
+        Assert.DoesNotContain(list, o => o.ObjectKey == "SVC-VAULT-HSM");
+
+        // Search must also never leak unauthorized objects!
+        var searchVault = await paymentsClient.GetFromJsonAsync<List<CatalogObjectSummaryDto>>(
+            "/api/v1/objects?search=VAULT", ExplorerApiFactory.JsonOptions);
+        Assert.Empty(searchVault!);
+
+        // Direct GET on an ungranted cross-workspace object is indistinguishable from a missing object.
+        var directVault = await paymentsClient.GetAsync($"/api/v1/objects/{SyntheticSeedData.ObjSvcVaultHsmId}");
+        Assert.Equal(HttpStatusCode.NotFound, directVault.StatusCode);
+
+        // Authorized reuse: Payments editor CAN create relationship in Payments referencing SVC-AUTH-TOKEN
+        var okRel = await paymentsClient.PostAsJsonAsync("/api/v1/relationships", new CreateRelationshipRequest(
+            "REL-PAY-AUTH-2",
+            SyntheticSeedData.ObjAppPaymentSwitchId,
+            SyntheticSeedData.ObjSvcAuthTokenId,
+            "CALLS_API",
+            SyntheticSeedData.WsPaymentsId,
+            "HTTPS",
+            "8443",
+            "Token introspection via explicit reuse grant",
+            "High",
+            DataClassification.Internal,
+            null));
+        Assert.Equal(HttpStatusCode.Created, okRel.StatusCode);
+
+        // Reuse grant does NOT allow editing canonical SVC-AUTH-TOKEN in Core workspace (AC-025)
+        var editReused = await paymentsClient.PatchAsJsonAsync(
+            $"/api/v1/objects/{SyntheticSeedData.ObjSvcAuthTokenId}",
+            new UpdateObjectRequest("Tampered Title", "Nope", "Payments", "Synthetic", DataClassification.Internal, null, null, "{}", 1));
+        Assert.Equal(HttpStatusCode.Forbidden, editReused.StatusCode);
+
+        // APP-AI-AGENT is outside the caller's scope.
+        var deniedRel = await paymentsClient.PostAsJsonAsync("/api/v1/relationships", new CreateRelationshipRequest(
+            "REL-PAY-DENIED",
+            SyntheticSeedData.ObjAppPaymentSwitchId,
+            SyntheticSeedData.ObjAppAiAgentId,
+            "CALLS_API",
+            SyntheticSeedData.WsPaymentsId,
+            "HTTPS",
+            "443",
+            "Unauthorized cross-workspace link attempt",
+            "Standard",
+            DataClassification.Internal,
+            null));
+        Assert.Equal(HttpStatusCode.NotFound, deniedRel.StatusCode);
+        var deniedErr = await deniedRel.Content.ReadFromJsonAsync<ApiErrorResponse>(ExplorerApiFactory.JsonOptions);
+        Assert.Equal("ENDPOINT_NOT_FOUND", deniedErr!.Code);
+    }
+
+    [Fact]
+    public async Task Hidden_And_Missing_Objects_Return_Identical_Errors()
+    {
+        await factory.ResetAndSeedAsync();
+        using var caller = factory.CreateClientAs("editor-payments");
+        var hidden = SyntheticSeedData.ObjSvcVaultHsmId;
+        var missing = Guid.NewGuid();
+        var visible = SyntheticSeedData.ObjSvcAuthTokenId;
+        var patch = new UpdateObjectRequest("Synthetic edit", "", "QA", "Synthetic",
+            DataClassification.Internal, null, null, "{}", 1);
+        var move = new MoveObjectRequest(null, 1);
+        var grant = new CreateReuseGrantRequest(SyntheticSeedData.WsPaymentsId, "Synthetic test", null);
+        var relationship = new CreateRelationshipRequest("REL-SCOPE-TEST", SyntheticSeedData.ObjAppPaymentSwitchId,
+            visible, "CALLS_API", SyntheticSeedData.WsPaymentsId, "HTTPS", "443", "Synthetic test",
+            "Standard", DataClassification.Internal, null);
+        Func<Guid, Task<HttpResponseMessage>>[] routes =
+        [
+            id => caller.GetAsync($"/api/v1/objects/{id}"),
+            id => caller.PatchAsJsonAsync($"/api/v1/objects/{id}", patch),
+            id => caller.PostAsJsonAsync($"/api/v1/objects/{id}/move", move),
+            id => caller.PostAsJsonAsync($"/api/v1/objects/{id}/reuse-grants", grant),
+            id => caller.GetAsync($"/api/v1/relationships?objectId={id}"),
+            id => caller.PostAsJsonAsync("/api/v1/relationships", relationship with { TargetObjectId = id }),
+            id => caller.PostAsJsonAsync("/api/v1/relationships", relationship with { SourceObjectId = id }),
+        ];
+        foreach (var route in routes)
+        {
+            using var hiddenResponse = await route(hidden);
+            using var missingResponse = await route(missing);
+            Assert.Equal(HttpStatusCode.NotFound, hiddenResponse.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
+            Assert.Equal(await missingResponse.Content.ReadAsStringAsync(), await hiddenResponse.Content.ReadAsStringAsync());
+        }
+        foreach (var route in routes[1..4])
+        {
+            using var denied = await route(visible);
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        }
+
+        using var core = factory.CreateClientAs("editor-core");
+        using var visibleEndpointDenied = await core.PostAsJsonAsync("/api/v1/relationships",
+            relationship with { WorkspaceId = SyntheticSeedData.WsCoreId });
+        Assert.Equal(HttpStatusCode.Forbidden, visibleEndpointDenied.StatusCode);
+    }
+
+    [Fact]
+    public async Task Relationship_Reveal_Records_Redacted_Allowed_And_Denied_Events()
+    {
+        await factory.ResetAndSeedAsync();
+        using var editor = factory.CreateClientAs("editor-core");
+        using var viewer = factory.CreateClientAs("viewer-core");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
+        var rel = await db.CatalogRelationships.SingleAsync(r => r.RelationshipKey == "REL-003");
+        const string syntheticValue = "Synthetic relationship audit sentinel";
+        rel.SensitiveDetails = syntheticValue;
+        await db.SaveChangesAsync();
+
+        var defaults = await editor.GetFromJsonAsync<List<RelationshipDto>>("/api/v1/relationships", ExplorerApiFactory.JsonOptions);
+        Assert.All(defaults!, item => Assert.Null(item.SensitiveDetails));
+        Assert.False(await db.AuditEvents.AnyAsync(a => a.Action.StartsWith("REVEAL_SENSITIVE_RELATIONSHIP")));
+
+        using var denied = await viewer.GetAsync("/api/v1/relationships?revealSensitive=true");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var deniedScope = await editor.GetAsync($"/api/v1/relationships?revealSensitive=true&workspaceId={SyntheticSeedData.WsPaymentsId}");
+        Assert.Equal(HttpStatusCode.Forbidden, deniedScope.StatusCode);
+        var listed = await editor.GetFromJsonAsync<List<RelationshipDto>>("/api/v1/relationships?revealSensitive=true",
+            ExplorerApiFactory.JsonOptions);
+        Assert.Null(Assert.Single(listed!, item => item.Id == rel.Id).SensitiveDetails);
+        Assert.NotNull(Assert.Single(listed!, item => item.RelationshipKey == "REL-001").SensitiveDetails);
+
+        var detail = await editor.GetFromJsonAsync<CatalogObjectDetailDto>(
+            $"/api/v1/objects/{SyntheticSeedData.ObjSvcAuthTokenId}?revealSensitive=true", ExplorerApiFactory.JsonOptions);
+        Assert.Null(Assert.Single(detail!.IncomingRelationships, item => item.Id == rel.Id).SensitiveDetails);
+        Assert.NotNull(Assert.Single(detail.IncomingRelationships, item => item.RelationshipKey == "REL-001").SensitiveDetails);
+
+        var events = await db.AuditEvents.AsNoTracking().Where(a => a.Action.StartsWith("REVEAL_SENSITIVE_RELATIONSHIP")).ToListAsync();
+        Assert.Contains(events, a => a.ActorId == "viewer-core" && a.Outcome == "Denied" && a.TargetId == null);
+        Assert.Contains(events, a => a.WorkspaceId == SyntheticSeedData.WsPaymentsId && a.Outcome == "Denied" && a.TargetId == null);
+        Assert.Equal(2, events.Count(a => a.TargetId == rel.Id && a.Outcome == "Denied"));
+        Assert.Equal(2, events.Count(a => a.TargetId == SyntheticSeedData.RelDigitalBankingAuthId && a.Outcome == "Allowed"));
+        Assert.All(events, a =>
+        {
+            Assert.DoesNotContain(syntheticValue, a.DetailsRedacted);
+            Assert.DoesNotContain("aud=bambucha", a.DetailsRedacted);
+        });
+    }
+
+    [Fact]
+    public async Task Classification_Filtering_And_Default_Off_Sensitive_Projection_Are_Enforced_ServerSide()
+    {
+        await factory.ResetAndSeedAsync();
+
+        // Unauthenticated -> 401
+        using var anonClient = factory.CreateClient();
+        var anonResp = await anonClient.GetAsync("/api/v1/objects");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonResp.StatusCode);
+
+        // viewer-core has Internal clearance and canRevealSensitive=false
+        using var viewerClient = factory.CreateClientAs("viewer-core");
+        var viewerObjects = await viewerClient.GetFromJsonAsync<List<CatalogObjectSummaryDto>>(
+            "/api/v1/objects", ExplorerApiFactory.JsonOptions);
+        Assert.NotNull(viewerObjects);
+        Assert.Contains(viewerObjects, o => o.ObjectKey == "SVC-AUTH-TOKEN");
+        Assert.DoesNotContain(viewerObjects, o => o.ObjectKey == "DB-LEDGER-CORE"); // Restricted
+        Assert.DoesNotContain(viewerObjects, o => o.ObjectKey == "SVC-VAULT-HSM");  // HighlyRestricted
+
+        // Restricted relationship REL-004 must be hidden from Internal-only viewer
+        var viewerRels = await viewerClient.GetFromJsonAsync<List<RelationshipDto>>(
+            "/api/v1/relationships", ExplorerApiFactory.JsonOptions);
+        Assert.DoesNotContain(viewerRels!, r => r.RelationshipKey == "REL-004");
+
+        // Viewer requesting revealSensitive=true -> 403
+        var viewerReveal = await viewerClient.GetAsync($"/api/v1/objects/{SyntheticSeedData.ObjSvcAuthTokenId}?revealSensitive=true");
+        Assert.Equal(HttpStatusCode.Forbidden, viewerReveal.StatusCode);
+
+        // editor-core has Restricted clearance + canRevealSensitive=true:
+        // Default request (revealSensitive omitted/false) MUST NOT ship sensitive values!
+        using var editorClient = factory.CreateClientAs("editor-core");
+        var defaultResp = await editorClient.GetAsync($"/api/v1/objects/{SyntheticSeedData.ObjSvcAuthTokenId}");
+        Assert.Equal(HttpStatusCode.OK, defaultResp.StatusCode);
+        Assert.Contains("no-store", defaultResp.Headers.CacheControl?.ToString() ?? string.Empty);
+
+        var rawDefaultBody = await defaultResp.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("svc-auth-token.internal.bambuchabank.example", rawDefaultBody);
+        Assert.DoesNotContain("AUTH-Z1", rawDefaultBody);
+
+        var defaultDto = JsonSerializer.Deserialize<CatalogObjectDetailDto>(rawDefaultBody, ExplorerApiFactory.JsonOptions)!;
+        Assert.True(defaultDto.Object.HasSensitiveFields);
+        Assert.False(defaultDto.Object.SensitiveFieldsRevealed);
+        Assert.Null(defaultDto.Object.SensitiveEndpoint);
+        Assert.Null(defaultDto.Object.SensitiveNotes);
+
+        // Explicit authorized reveal returns restricted values and records audit without secret text
+        var revealedDto = await editorClient.GetFromJsonAsync<CatalogObjectDetailDto>(
+            $"/api/v1/objects/{SyntheticSeedData.ObjSvcAuthTokenId}?revealSensitive=true",
+            ExplorerApiFactory.JsonOptions);
+        Assert.True(revealedDto!.Object.SensitiveFieldsRevealed);
+        Assert.Equal("svc-auth-token.internal.bambuchabank.example:8443", revealedDto.Object.SensitiveEndpoint);
+        Assert.Contains("AUTH-Z1", revealedDto.Object.SensitiveNotes);
+    }
+
+    [Theory]
+    [InlineData("Production", true, "")]
+    [InlineData("Staging", true, "https://idp.bambuchabank.example")]
+    [InlineData("Production", false, "")]
+    public void Startup_Guard_Refuses_Dev_Auth_Or_Missing_Oidc_Outside_Development(
+        string environmentName,
+        bool enableSyntheticDevAuth,
+        string oidcAuthority)
+    {
+        var env = new StubHostEnvironment(environmentName);
+        var opts = new AuthOptions
+        {
+            EnableSyntheticDevAuth = enableSyntheticDevAuth,
+            OidcAuthority = oidcAuthority,
+        };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => DevAuthStartupGuard.ValidateOrThrow(env, opts));
+        Assert.Contains("SECURITY_GUARD", ex.Message);
+    }
+
+    [Fact]
+    public void Host_Refuses_To_Boot_With_Dev_Auth_In_Production_Environment()
+    {
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+        {
+            using var prodFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Production");
+                builder.ConfigureAppConfiguration((_, config) =>
+                {
+                    config.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["ConnectionStrings:DefaultConnection"] = ExplorerApiFactory.TestConnectionString,
+                        ["Auth:EnableSyntheticDevAuth"] = "true",
+                        ["Auth:OidcAuthority"] = "",
+                    });
+                });
+            });
+
+            _ = prodFactory.CreateClient();
+        });
+
+        Assert.Contains("SECURITY_GUARD", ex.Message);
+    }
+
+    private sealed class StubHostEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "InfrastructureExplorer.Api";
+        public string ContentRootPath { get; set; } = ".";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+}
