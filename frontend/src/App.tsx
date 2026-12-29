@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiClientError, catalogApi } from './api/client';
 import type {
   CatalogObjectDetail,
@@ -95,7 +95,9 @@ export default function App() {
       })
       .catch((err) => {
         if (!active) return;
-        setErrorBanner(`Failed to load synthetic dev identities: ${err instanceof Error ? err.message : String(err)}`);
+        setErrorBanner(
+          `Failed to load synthetic dev identities: ${err instanceof Error ? err.message : String(err)}`,
+        );
       });
     return () => {
       active = false;
@@ -165,7 +167,11 @@ export default function App() {
       });
     } catch (err) {
       if (request !== objectRequest.current) return;
-      if (revealSensitive && err instanceof ApiClientError && (err.code === 'SENSITIVE_REVEAL_DENIED' || err.status === 403)) {
+      if (
+        revealSensitive &&
+        err instanceof ApiClientError &&
+        (err.code === 'SENSITIVE_REVEAL_DENIED' || err.status === 403)
+      ) {
         setRevealSensitive(false);
       }
       setErrorBanner(err instanceof Error ? err.message : String(err));
@@ -192,7 +198,11 @@ export default function App() {
       setMoveParentId(data.object.parentObjectId ?? '');
     } catch (err) {
       if (request !== detailRequest.current) return;
-      if (revealSensitive && err instanceof ApiClientError && (err.code === 'SENSITIVE_REVEAL_DENIED' || err.status === 403)) {
+      if (
+        revealSensitive &&
+        err instanceof ApiClientError &&
+        (err.code === 'SENSITIVE_REVEAL_DENIED' || err.status === 403)
+      ) {
         setRevealSensitive(false);
         setErrorBanner(err.message);
       } else {
@@ -234,7 +244,9 @@ export default function App() {
         attributesJson: newObjAttributes || undefined,
       });
       if (activeUserId !== currentIdentity.current) return;
-      setStatusBanner(`Created canonical object ${created.object.objectKey} (${created.object.id.slice(0, 8)}…).`);
+      setStatusBanner(
+        `Created canonical object ${created.object.objectKey} (${created.object.id.slice(0, 8)}…).`,
+      );
       setNewObjKey('');
       setNewObjTitle('');
       setNewObjDesc('');
@@ -286,7 +298,9 @@ export default function App() {
         criticality: 'Standard',
         classification: 'Internal',
       });
-      setStatusBanner(`Created relationship ${created.relationshipKey}: ${created.sourceObjectKey} → ${created.targetObjectKey}.`);
+      setStatusBanner(
+        `Created relationship ${created.relationshipKey}: ${created.sourceObjectKey} → ${created.targetObjectKey}.`,
+      );
       setNewRelKey('');
       setNewRelPurpose('');
       setShowCreateRel(false);
@@ -320,7 +334,9 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <a className="skip-link" href="#catalog-content">{en.skipToCatalog}</a>
+      <a className="skip-link" href="#catalog-content">
+        {en.skipToCatalog}
+      </a>
       <header className="topbar">
         <div className="brand">
           <h1>{en.appTitle}</h1>
@@ -456,34 +472,58 @@ export default function App() {
           <form onSubmit={handleCreateObject} className="form-grid">
             <label>
               Object Key
-              <input required value={newObjKey} onChange={(e) => setNewObjKey(e.target.value)} placeholder="SVC-EXAMPLE-01" />
+              <input
+                required
+                value={newObjKey}
+                onChange={(e) => setNewObjKey(e.target.value)}
+                placeholder="SVC-EXAMPLE-01"
+              />
             </label>
             <label>
               Title
-              <input required value={newObjTitle} onChange={(e) => setNewObjTitle(e.target.value)} placeholder="Synthetic Example Service" />
+              <input
+                required
+                value={newObjTitle}
+                onChange={(e) => setNewObjTitle(e.target.value)}
+                placeholder="Synthetic Example Service"
+              />
             </label>
             <label>
               Object Type
-              <select value={newObjType} onChange={(e) => {
-                setNewObjType(e.target.value);
-                setNewObjAttributes('');
-              }}>
+              <select
+                value={newObjType}
+                onChange={(e) => {
+                  setNewObjType(e.target.value);
+                  setNewObjAttributes('');
+                }}
+              >
                 {objectTypes.map((t) => (
-                  <option key={t.id} value={t.key}>{t.name}</option>
+                  <option key={t.id} value={t.key}>
+                    {t.name}
+                  </option>
                 ))}
               </select>
             </label>
-            {objectTypes.find((type) => type.key === newObjType && type.attributeSchemaJson && type.attributeSchemaJson !== '{}') && (
+            {objectTypes.find(
+              (type) =>
+                type.key === newObjType && type.attributeSchemaJson && type.attributeSchemaJson !== '{}',
+            ) && (
               <label className="full">
                 {en.objectAttributes}
-                <textarea value={newObjAttributes} onChange={(e) => setNewObjAttributes(e.target.value)} rows={3} />
+                <textarea
+                  value={newObjAttributes}
+                  onChange={(e) => setNewObjAttributes(e.target.value)}
+                  rows={3}
+                />
               </label>
             )}
             <label>
               Workspace
               <select value={newObjWs} onChange={(e) => setNewObjWs(e.target.value)}>
                 {editableWorkspaces.map((w) => (
-                  <option key={w.id} value={w.id}>{w.key} — {w.name}</option>
+                  <option key={w.id} value={w.id}>
+                    {w.key} — {w.name}
+                  </option>
                 ))}
               </select>
             </label>
@@ -494,15 +534,22 @@ export default function App() {
                 {objects
                   .filter((o) => o.workspaceId === newObjWs)
                   .map((o) => (
-                    <option key={o.id} value={o.id}>{o.objectKey} — {o.title}</option>
+                    <option key={o.id} value={o.id}>
+                      {o.objectKey} — {o.title}
+                    </option>
                   ))}
               </select>
             </label>
             <label>
               Classification
-              <select value={newObjClass} onChange={(e) => setNewObjClass(e.target.value as (typeof CLASSIFICATION_OPTIONS)[number])}>
+              <select
+                value={newObjClass}
+                onChange={(e) => setNewObjClass(e.target.value as (typeof CLASSIFICATION_OPTIONS)[number])}
+              >
                 {CLASSIFICATION_OPTIONS.map((c) => (
-                  <option key={c} value={c}>{c}</option>
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
                 ))}
               </select>
             </label>
@@ -515,7 +562,9 @@ export default function App() {
               <textarea rows={2} value={newObjDesc} onChange={(e) => setNewObjDesc(e.target.value)} />
             </label>
             <div className="full">
-              <button type="submit" className="btn-primary">Create Object</button>
+              <button type="submit" className="btn-primary">
+                Create Object
+              </button>
             </div>
           </form>
         </section>
@@ -532,13 +581,20 @@ export default function App() {
           <form onSubmit={handleCreateRelationship} className="form-grid">
             <label>
               Relationship Key
-              <input required value={newRelKey} onChange={(e) => setNewRelKey(e.target.value)} placeholder="REL-010" />
+              <input
+                required
+                value={newRelKey}
+                onChange={(e) => setNewRelKey(e.target.value)}
+                placeholder="REL-010"
+              />
             </label>
             <label>
               Relationship Type
               <select value={newRelType} onChange={(e) => setNewRelType(e.target.value)}>
                 {relationshipTypes.map((rt) => (
-                  <option key={rt.id} value={rt.key}>{rt.key} ({rt.name})</option>
+                  <option key={rt.id} value={rt.key}>
+                    {rt.key} ({rt.name})
+                  </option>
                 ))}
               </select>
             </label>
@@ -547,7 +603,9 @@ export default function App() {
               <select required value={newRelSource} onChange={(e) => setNewRelSource(e.target.value)}>
                 <option value="">Select source…</option>
                 {objects.map((o) => (
-                  <option key={o.id} value={o.id}>{o.objectKey} ({o.objectTypeKey} · {o.workspaceKey})</option>
+                  <option key={o.id} value={o.id}>
+                    {o.objectKey} ({o.objectTypeKey} · {o.workspaceKey})
+                  </option>
                 ))}
               </select>
             </label>
@@ -556,7 +614,9 @@ export default function App() {
               <select required value={newRelTarget} onChange={(e) => setNewRelTarget(e.target.value)}>
                 <option value="">Select target…</option>
                 {objects.map((o) => (
-                  <option key={o.id} value={o.id}>{o.objectKey} ({o.objectTypeKey} · {o.workspaceKey})</option>
+                  <option key={o.id} value={o.id}>
+                    {o.objectKey} ({o.objectTypeKey} · {o.workspaceKey})
+                  </option>
                 ))}
               </select>
             </label>
@@ -564,7 +624,9 @@ export default function App() {
               Owning Workspace
               <select value={newRelWs} onChange={(e) => setNewRelWs(e.target.value)}>
                 {editableWorkspaces.map((w) => (
-                  <option key={w.id} value={w.id}>{w.key}</option>
+                  <option key={w.id} value={w.id}>
+                    {w.key}
+                  </option>
                 ))}
               </select>
             </label>
@@ -574,10 +636,16 @@ export default function App() {
             </label>
             <label className="full">
               Purpose
-              <input value={newRelPurpose} onChange={(e) => setNewRelPurpose(e.target.value)} placeholder="Logical interaction purpose" />
+              <input
+                value={newRelPurpose}
+                onChange={(e) => setNewRelPurpose(e.target.value)}
+                placeholder="Logical interaction purpose"
+              />
             </label>
             <div className="full">
-              <button type="submit" className="btn-primary">Create Relationship</button>
+              <button type="submit" className="btn-primary">
+                Create Relationship
+              </button>
             </div>
           </form>
         </section>
@@ -589,9 +657,7 @@ export default function App() {
             <h2>
               {en.objectsHeading} ({objects.length})
             </h2>
-            {activeIdentity && (
-              <span className="muted">{activeIdentity.title}</span>
-            )}
+            {activeIdentity && <span className="muted">{activeIdentity.title}</span>}
           </div>
 
           {loading ? (
@@ -627,9 +693,7 @@ export default function App() {
                     >
                       {obj.classification}
                     </span>
-                    {obj.isReusedViaGrant && (
-                      <span className="badge badge-reused">{en.reusedBadge}</span>
-                    )}
+                    {obj.isReusedViaGrant && <span className="badge badge-reused">{en.reusedBadge}</span>}
                   </div>
                 </button>
               ))}
@@ -659,30 +723,42 @@ export default function App() {
                 <details className="section-block" key={detail.object.id}>
                   <summary>{en.cloneHeading}</summary>
                   <p className="muted">{en.cloneDescription}</p>
-                  <form className="form-grid" onSubmit={async (event) => {
-                    event.preventDefault();
-                    const form = new FormData(event.currentTarget);
-                    try {
-                      const clone = await catalogApi.cloneObject(activeUserId, detail.object.id, {
-                        objectKey: String(form.get('objectKey')),
-                        title: String(form.get('title')),
-                        workspaceId: String(form.get('workspaceId')),
-                      });
-                      if (activeUserId !== currentIdentity.current) return;
-                      setErrorBanner(null);
-                      setStatusBanner(`${en.cloneCreated} ${clone.object.objectKey}`);
-                      setSelectedId(clone.object.id);
-                      await loadObjects();
-                    } catch (err) {
-                      setErrorBanner(err instanceof Error ? err.message : String(err));
-                    }
-                  }}>
-                    <label>{en.cloneKey}<input name="objectKey" maxLength={64} required /></label>
-                    <label>{en.cloneTitle}<input name="title" maxLength={200} required /></label>
-                    <label>{en.cloneWorkspace}
+                  <form
+                    className="form-grid"
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      const form = new FormData(event.currentTarget);
+                      try {
+                        const clone = await catalogApi.cloneObject(activeUserId, detail.object.id, {
+                          objectKey: String(form.get('objectKey')),
+                          title: String(form.get('title')),
+                          workspaceId: String(form.get('workspaceId')),
+                        });
+                        if (activeUserId !== currentIdentity.current) return;
+                        setErrorBanner(null);
+                        setStatusBanner(`${en.cloneCreated} ${clone.object.objectKey}`);
+                        setSelectedId(clone.object.id);
+                        await loadObjects();
+                      } catch (err) {
+                        setErrorBanner(err instanceof Error ? err.message : String(err));
+                      }
+                    }}
+                  >
+                    <label>
+                      {en.cloneKey}
+                      <input name="objectKey" maxLength={64} required />
+                    </label>
+                    <label>
+                      {en.cloneTitle}
+                      <input name="title" maxLength={200} required />
+                    </label>
+                    <label>
+                      {en.cloneWorkspace}
                       <select name="workspaceId" required>
                         {editableWorkspaces.map((workspace) => (
-                          <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
+                          <option key={workspace.id} value={workspace.id}>
+                            {workspace.name}
+                          </option>
                         ))}
                       </select>
                     </label>
@@ -691,32 +767,32 @@ export default function App() {
                 </details>
               )}
 
-              <div className="kv-grid">
+              <dl className="kv-grid">
                 <div className="kv-item">
-                  <label>Canonical UUID</label>
-                  <span>{detail.object.id}</span>
+                  <dt>Canonical UUID</dt>
+                  <dd>{detail.object.id}</dd>
                 </div>
                 <div className="kv-item">
-                  <label>Home Workspace</label>
-                  <span>{detail.object.workspaceKey}</span>
+                  <dt>Home Workspace</dt>
+                  <dd>{detail.object.workspaceKey}</dd>
                 </div>
                 <div className="kv-item">
-                  <label>Canonical Parent</label>
-                  <span>{detail.object.parentObjectKey ?? 'Root (none)'}</span>
+                  <dt>Canonical Parent</dt>
+                  <dd>{detail.object.parentObjectKey ?? 'Root (none)'}</dd>
                 </div>
                 <div className="kv-item">
-                  <label>Owner Team</label>
-                  <span>{detail.object.ownerTeam}</span>
+                  <dt>Owner Team</dt>
+                  <dd>{detail.object.ownerTeam}</dd>
                 </div>
                 <div className="kv-item">
-                  <label>Classification</label>
-                  <span>{detail.object.classification}</span>
+                  <dt>Classification</dt>
+                  <dd>{detail.object.classification}</dd>
                 </div>
                 <div className="kv-item">
-                  <label>Row Version</label>
-                  <span>v{detail.object.rowVersion}</span>
+                  <dt>Row Version</dt>
+                  <dd>v{detail.object.rowVersion}</dd>
                 </div>
-              </div>
+              </dl>
 
               {detail.object.hasSensitiveFields && (
                 <div className="sensitive-box" data-testid="sensitive-panel">
@@ -728,7 +804,9 @@ export default function App() {
                   {detail.object.sensitiveFieldsRevealed ? (
                     <div style={{ marginTop: 6 }}>
                       {detail.object.sensitiveEndpoint && (
-                        <div>Endpoint: <code>{detail.object.sensitiveEndpoint}</code></div>
+                        <div>
+                          Endpoint: <code>{detail.object.sensitiveEndpoint}</code>
+                        </div>
                       )}
                       {detail.object.sensitiveNotes && (
                         <div style={{ marginTop: 4 }}>{detail.object.sensitiveNotes}</div>
@@ -743,7 +821,9 @@ export default function App() {
               )}
 
               <div className="section-block">
-                <h3>{en.directChildrenHeading} ({detail.directChildren.length})</h3>
+                <h3>
+                  {en.directChildrenHeading} ({detail.directChildren.length})
+                </h3>
                 {detail.directChildren.length === 0 ? (
                   <p className="muted">{en.noChildren}</p>
                 ) : (
@@ -761,7 +841,9 @@ export default function App() {
 
                 {detail.canEdit && (
                   <form onSubmit={handleMoveParent} className="inline-row" style={{ marginTop: 10 }}>
-                    <label className="muted" htmlFor="move-parent-select">{en.moveParentLabel}:</label>
+                    <label className="muted" htmlFor="move-parent-select">
+                      {en.moveParentLabel}:
+                    </label>
                     <select
                       id="move-parent-select"
                       value={moveParentId}
@@ -769,9 +851,13 @@ export default function App() {
                     >
                       <option value="">None (Root)</option>
                       {objects
-                        .filter((o) => o.workspaceId === detail.object.workspaceId && o.id !== detail.object.id)
+                        .filter(
+                          (o) => o.workspaceId === detail.object.workspaceId && o.id !== detail.object.id,
+                        )
                         .map((o) => (
-                          <option key={o.id} value={o.id}>{o.objectKey} ({o.objectTypeKey})</option>
+                          <option key={o.id} value={o.id}>
+                            {o.objectKey} ({o.objectTypeKey})
+                          </option>
                         ))}
                     </select>
                     <button type="submit">{en.moveParentButton}</button>
@@ -780,7 +866,9 @@ export default function App() {
               </div>
 
               <div className="section-block">
-                <h3>{en.outgoingHeading} ({detail.outgoingRelationships.length})</h3>
+                <h3>
+                  {en.outgoingHeading} ({detail.outgoingRelationships.length})
+                </h3>
                 {detail.outgoingRelationships.length === 0 ? (
                   <p className="muted">{en.noRelationships}</p>
                 ) : (
@@ -792,7 +880,9 @@ export default function App() {
                         <button type="button" onClick={() => setSelectedId(rel.targetObjectId)}>
                           {rel.targetObjectKey}
                         </button>
-                        <div className="muted">{rel.protocol} · {rel.purpose}</div>
+                        <div className="muted">
+                          {rel.protocol} · {rel.purpose}
+                        </div>
                       </div>
                       <span className="badge">{rel.workspaceKey}</span>
                     </div>
@@ -801,7 +891,9 @@ export default function App() {
               </div>
 
               <div className="section-block">
-                <h3>{en.incomingHeading} ({detail.incomingRelationships.length})</h3>
+                <h3>
+                  {en.incomingHeading} ({detail.incomingRelationships.length})
+                </h3>
                 {detail.incomingRelationships.length === 0 ? (
                   <p className="muted">{en.noRelationships}</p>
                 ) : (
@@ -813,7 +905,9 @@ export default function App() {
                           {rel.sourceObjectKey}
                         </button>{' '}
                         <strong>{rel.relationshipTypeKey}</strong> → {rel.targetObjectKey}
-                        <div className="muted">{rel.protocol} · {rel.purpose}</div>
+                        <div className="muted">
+                          {rel.protocol} · {rel.purpose}
+                        </div>
                       </div>
                       <span className="badge">{rel.workspaceKey}</span>
                     </div>
@@ -822,7 +916,9 @@ export default function App() {
               </div>
 
               <div className="section-block">
-                <h3>{en.reuseGrantsHeading} ({detail.reuseGrants.length})</h3>
+                <h3>
+                  {en.reuseGrantsHeading} ({detail.reuseGrants.length})
+                </h3>
                 {detail.reuseGrants.length === 0 ? (
                   <p className="muted">{en.noReuseGrants}</p>
                 ) : (
@@ -848,7 +944,9 @@ export default function App() {
                       {workspaces
                         .filter((w) => w.id !== detail.object.workspaceId)
                         .map((w) => (
-                          <option key={w.id} value={w.id}>{w.key}</option>
+                          <option key={w.id} value={w.id}>
+                            {w.key}
+                          </option>
                         ))}
                     </select>
                     <input

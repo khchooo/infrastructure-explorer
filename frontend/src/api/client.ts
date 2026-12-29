@@ -23,11 +23,7 @@ export class ApiClientError extends Error {
   }
 }
 
-async function request<T>(
-  path: string,
-  devUserId: string | null,
-  init?: RequestInit,
-): Promise<T> {
+async function request<T>(path: string, devUserId: string | null, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = {
     ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
     ...(init?.headers as Record<string, string> | undefined),
@@ -62,7 +58,8 @@ export const catalogApi = {
   listDevIdentities: () => request<DevIdentitySummary[]>('/api/v1/dev/identities', null),
   listWorkspaces: (userId: string) => request<WorkspaceDto[]>('/api/v1/workspaces', userId),
   listObjectTypes: (userId: string) => request<ObjectTypeDto[]>('/api/v1/object-types', userId),
-  listRelationshipTypes: (userId: string) => request<RelationshipTypeDto[]>('/api/v1/relationship-types', userId),
+  listRelationshipTypes: (userId: string) =>
+    request<RelationshipTypeDto[]>('/api/v1/relationship-types', userId),
 
   listObjects: (
     userId: string,
@@ -88,7 +85,11 @@ export const catalogApi = {
       body: JSON.stringify(body),
     }),
 
-  cloneObject: (userId: string, id: string, body: { objectKey: string; title: string; workspaceId: string }) =>
+  cloneObject: (
+    userId: string,
+    id: string,
+    body: { objectKey: string; title: string; workspaceId: string },
+  ) =>
     request<CatalogObjectDetail>(`/api/v1/objects/${id}/clone`, userId, {
       method: 'POST',
       body: JSON.stringify(body),

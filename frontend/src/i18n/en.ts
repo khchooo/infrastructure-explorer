@@ -3,7 +3,8 @@ export const en = {
   searchLabel: 'Search the object catalog',
   searchHint: 'Search by key, title, owner, or type. Press Ctrl+K or Command+K to focus.',
   cloneHeading: 'Clone object',
-  cloneDescription: 'Creates a root object with a new UUID, the same type and classification, and no copied grants, relationships, or sensitive details.',
+  cloneDescription:
+    'Creates a root object with a new UUID, the same type and classification, and no copied grants, relationships, or sensitive details.',
   cloneKey: 'New object key',
   cloneTitle: 'New title',
   cloneWorkspace: 'Destination workspace',
@@ -23,7 +24,8 @@ export const en = {
   newRelationshipButton: '+ New Relationship',
   objectsHeading: 'Canonical Object Catalog',
   detailEmptyTitle: 'Select a canonical object',
-  detailEmptyCopy: 'Inspect immutable UUID identity, single-parent containment children, typed directional relationships, and cross-workspace reuse grants.',
+  detailEmptyCopy:
+    'Inspect immutable UUID identity, single-parent containment children, typed directional relationships, and cross-workspace reuse grants.',
   directChildrenHeading: 'Direct Containment Children (Scoped)',
   outgoingHeading: 'Outgoing Typed Relationships',
   incomingHeading: 'Incoming Typed Relationships',

@@ -42,14 +42,16 @@ Open `http://127.0.0.1:5173` (or `http://localhost:5173`). Use the **Synthetic D
 - `POST /api/v1/object-types` accepts a type definition from an identity with Admin access across all workspaces. Declared attributes support strings, numbers, booleans, and enums. On creation and update, the API checks required fields and rejects invalid values.
 - `POST /api/v1/objects/{id}/clone` takes a new key and title, a destination workspace, and an optional parent. It preserves type and classification, copies only attributes explicitly marked cloneable in the type schema, and allocates a new canonical UUID. Editor access to the destination and permission to use the source there are required.
 - Moves, updates, and `POST /api/v1/objects/{id}/retire` require the current row version. On HTTP 409, reload the object before retrying. A retired object retains its identity and stays outside the active catalog.
+- Object detail, mutations, and relationship lookups return the same HTTP 404 for missing and hidden objects. A caller who can read an object receives HTTP 403 when they lack permission for the requested action.
+- Explicit sensitive relationship reveal requests are audited, including requests made through object detail. Audit entries contain the actor, applicable IDs, timestamp, and outcome. Sensitive field values are excluded.
 
 ### 5. Rerun Verification Checks
 ```bash
 # Backend build + PostgreSQL 16 integration & security test suite
 dotnet test backend/InfrastructureExplorer.slnx --verbosity normal
 
-# Frontend TypeScript check, production build, and Vitest unit tests
-cd frontend && npm run build && npm test
+# Frontend formatting, lint, TypeScript check, build, and Vitest
+cd frontend && npm run format:check && npm run lint && npm run build && npm test
 
 # Verify repeatable migrations + seeding
 dotnet run --project backend/src/InfrastructureExplorer.Api -- --migrate --seed

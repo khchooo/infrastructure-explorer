@@ -48,10 +48,35 @@ describe('M2 Object Catalog UI', () => {
         );
       }
       if (url.includes('/api/v1/object-types')) {
-        return new Response(JSON.stringify([{ id: 't1', key: 'Service', name: 'Service', category: 'auth', allowedParentTypeKeys: ['System'], schemaVersion: 1 }]), { status: 200 });
+        return new Response(
+          JSON.stringify([
+            {
+              id: 't1',
+              key: 'Service',
+              name: 'Service',
+              category: 'auth',
+              allowedParentTypeKeys: ['System'],
+              schemaVersion: 1,
+            },
+          ]),
+          { status: 200 },
+        );
       }
       if (url.includes('/api/v1/relationship-types')) {
-        return new Response(JSON.stringify([{ id: 'r1', key: 'DEPENDS_ON', name: 'Depends On', allowedSourceTypeKeys: ['Application'], allowedTargetTypeKeys: ['Service'], defaultFlowCategory: 'api', isDirected: true }]), { status: 200 });
+        return new Response(
+          JSON.stringify([
+            {
+              id: 'r1',
+              key: 'DEPENDS_ON',
+              name: 'Depends On',
+              allowedSourceTypeKeys: ['Application'],
+              allowedTargetTypeKeys: ['Service'],
+              defaultFlowCategory: 'api',
+              isDirected: true,
+            },
+          ]),
+          { status: 200 },
+        );
       }
       if (url.includes('/api/v1/objects/22222222-2222-2222-2222-222222222202')) {
         return new Response(
@@ -133,12 +158,17 @@ describe('M2 Object Catalog UI', () => {
     });
 
     expect(screen.getByTestId('sensitive-toggle')).toHaveTextContent('Sensitive details: Hidden (OFF)');
-    expect(screen.getByRole('button', { name: /sensitive details/i })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: /sensitive details/i })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
     const skipLink = screen.getByRole('link', { name: 'Skip to catalog' });
     expect(skipLink).toHaveAttribute('href', '#catalog-content');
     expect(screen.getByRole('main')).toHaveAttribute('id', 'catalog-content');
     expect(screen.getByRole('searchbox', { name: 'Search the object catalog' })).toBeInTheDocument();
-    expect(await screen.findByTestId('sensitive-panel')).toHaveTextContent('Sensitive Fields Redacted (Toggle OFF)');
+    expect(await screen.findByTestId('sensitive-panel')).toHaveTextContent(
+      'Sensitive Fields Redacted (Toggle OFF)',
+    );
     expect(screen.queryByText(/healthy/i)).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalled();
   });

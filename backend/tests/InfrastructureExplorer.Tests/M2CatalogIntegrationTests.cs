@@ -335,9 +335,9 @@ public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : ICla
             "/api/v1/objects?search=VAULT", ExplorerApiFactory.JsonOptions);
         Assert.Empty(searchVault!);
 
-        // Direct GET on ungranted cross-workspace object -> 403
+        // Direct GET on an ungranted cross-workspace object is indistinguishable from a missing object.
         var directVault = await paymentsClient.GetAsync($"/api/v1/objects/{SyntheticSeedData.ObjSvcVaultHsmId}");
-        Assert.Equal(HttpStatusCode.Forbidden, directVault.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, directVault.StatusCode);
 
         // Authorized reuse: Payments editor CAN create relationship in Payments referencing SVC-AUTH-TOKEN
         var okRel = await paymentsClient.PostAsJsonAsync("/api/v1/relationships", new CreateRelationshipRequest(
@@ -360,7 +360,7 @@ public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : ICla
             new UpdateObjectRequest("Tampered Title", "Nope", "Payments", "Synthetic", DataClassification.Internal, null, null, "{}", 1));
         Assert.Equal(HttpStatusCode.Forbidden, editReused.StatusCode);
 
-        // Denied cross-workspace attempt: linking to APP-AI-AGENT (no reuse grant to Payments) -> 403
+        // APP-AI-AGENT is outside the caller's scope.
         var deniedRel = await paymentsClient.PostAsJsonAsync("/api/v1/relationships", new CreateRelationshipRequest(
             "REL-PAY-DENIED",
             SyntheticSeedData.ObjAppPaymentSwitchId,
@@ -373,9 +373,97 @@ public sealed class M2CatalogIntegrationTests(ExplorerApiFactory factory) : ICla
             "Standard",
             DataClassification.Internal,
             null));
-        Assert.Equal(HttpStatusCode.Forbidden, deniedRel.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, deniedRel.StatusCode);
         var deniedErr = await deniedRel.Content.ReadFromJsonAsync<ApiErrorResponse>(ExplorerApiFactory.JsonOptions);
-        Assert.Equal("CROSS_WORKSPACE_REUSE_DENIED", deniedErr!.Code);
+        Assert.Equal("ENDPOINT_NOT_FOUND", deniedErr!.Code);
+    }
+
+    [Fact]
+    public async Task Hidden_And_Missing_Objects_Return_Identical_Errors()
+    {
+        await factory.ResetAndSeedAsync();
+        using var caller = factory.CreateClientAs("editor-payments");
+        var hidden = SyntheticSeedData.ObjSvcVaultHsmId;
+        var missing = Guid.NewGuid();
+        var visible = SyntheticSeedData.ObjSvcAuthTokenId;
+        var patch = new UpdateObjectRequest("Synthetic edit", "", "QA", "Synthetic",
+            DataClassification.Internal, null, null, "{}", 1);
+        var move = new MoveObjectRequest(null, 1);
+        var grant = new CreateReuseGrantRequest(SyntheticSeedData.WsPaymentsId, "Synthetic test", null);
+        var relationship = new CreateRelationshipRequest("REL-SCOPE-TEST", SyntheticSeedData.ObjAppPaymentSwitchId,
+            visible, "CALLS_API", SyntheticSeedData.WsPaymentsId, "HTTPS", "443", "Synthetic test",
+            "Standard", DataClassification.Internal, null);
+        Func<Guid, Task<HttpResponseMessage>>[] routes =
+        [
+            id => caller.GetAsync($"/api/v1/objects/{id}"),
+            id => caller.PatchAsJsonAsync($"/api/v1/objects/{id}", patch),
+            id => caller.PostAsJsonAsync($"/api/v1/objects/{id}/move", move),
+            id => caller.PostAsJsonAsync($"/api/v1/objects/{id}/reuse-grants", grant),
+            id => caller.GetAsync($"/api/v1/relationships?objectId={id}"),
+            id => caller.PostAsJsonAsync("/api/v1/relationships", relationship with { TargetObjectId = id }),
+            id => caller.PostAsJsonAsync("/api/v1/relationships", relationship with { SourceObjectId = id }),
+        ];
+        foreach (var route in routes)
+        {
+            using var hiddenResponse = await route(hidden);
+            using var missingResponse = await route(missing);
+            Assert.Equal(HttpStatusCode.NotFound, hiddenResponse.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, missingResponse.StatusCode);
+            Assert.Equal(await missingResponse.Content.ReadAsStringAsync(), await hiddenResponse.Content.ReadAsStringAsync());
+        }
+        foreach (var route in routes[1..4])
+        {
+            using var denied = await route(visible);
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        }
+
+        using var core = factory.CreateClientAs("editor-core");
+        using var visibleEndpointDenied = await core.PostAsJsonAsync("/api/v1/relationships",
+            relationship with { WorkspaceId = SyntheticSeedData.WsCoreId });
+        Assert.Equal(HttpStatusCode.Forbidden, visibleEndpointDenied.StatusCode);
+    }
+
+    [Fact]
+    public async Task Relationship_Reveal_Records_Redacted_Allowed_And_Denied_Events()
+    {
+        await factory.ResetAndSeedAsync();
+        using var editor = factory.CreateClientAs("editor-core");
+        using var viewer = factory.CreateClientAs("viewer-core");
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
+        var rel = await db.CatalogRelationships.SingleAsync(r => r.RelationshipKey == "REL-003");
+        const string syntheticValue = "Synthetic relationship audit sentinel";
+        rel.SensitiveDetails = syntheticValue;
+        await db.SaveChangesAsync();
+
+        var defaults = await editor.GetFromJsonAsync<List<RelationshipDto>>("/api/v1/relationships", ExplorerApiFactory.JsonOptions);
+        Assert.All(defaults!, item => Assert.Null(item.SensitiveDetails));
+        Assert.False(await db.AuditEvents.AnyAsync(a => a.Action.StartsWith("REVEAL_SENSITIVE_RELATIONSHIP")));
+
+        using var denied = await viewer.GetAsync("/api/v1/relationships?revealSensitive=true");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        using var deniedScope = await editor.GetAsync($"/api/v1/relationships?revealSensitive=true&workspaceId={SyntheticSeedData.WsPaymentsId}");
+        Assert.Equal(HttpStatusCode.Forbidden, deniedScope.StatusCode);
+        var listed = await editor.GetFromJsonAsync<List<RelationshipDto>>("/api/v1/relationships?revealSensitive=true",
+            ExplorerApiFactory.JsonOptions);
+        Assert.Null(Assert.Single(listed!, item => item.Id == rel.Id).SensitiveDetails);
+        Assert.NotNull(Assert.Single(listed!, item => item.RelationshipKey == "REL-001").SensitiveDetails);
+
+        var detail = await editor.GetFromJsonAsync<CatalogObjectDetailDto>(
+            $"/api/v1/objects/{SyntheticSeedData.ObjSvcAuthTokenId}?revealSensitive=true", ExplorerApiFactory.JsonOptions);
+        Assert.Null(Assert.Single(detail!.IncomingRelationships, item => item.Id == rel.Id).SensitiveDetails);
+        Assert.NotNull(Assert.Single(detail.IncomingRelationships, item => item.RelationshipKey == "REL-001").SensitiveDetails);
+
+        var events = await db.AuditEvents.AsNoTracking().Where(a => a.Action.StartsWith("REVEAL_SENSITIVE_RELATIONSHIP")).ToListAsync();
+        Assert.Contains(events, a => a.ActorId == "viewer-core" && a.Outcome == "Denied" && a.TargetId == null);
+        Assert.Contains(events, a => a.WorkspaceId == SyntheticSeedData.WsPaymentsId && a.Outcome == "Denied" && a.TargetId == null);
+        Assert.Equal(2, events.Count(a => a.TargetId == rel.Id && a.Outcome == "Denied"));
+        Assert.Equal(2, events.Count(a => a.TargetId == SyntheticSeedData.RelDigitalBankingAuthId && a.Outcome == "Allowed"));
+        Assert.All(events, a =>
+        {
+            Assert.DoesNotContain(syntheticValue, a.DetailsRedacted);
+            Assert.DoesNotContain("aud=bambucha", a.DetailsRedacted);
+        });
     }
 
     [Fact]

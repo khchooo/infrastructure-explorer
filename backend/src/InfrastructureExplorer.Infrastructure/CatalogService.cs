@@ -84,15 +84,23 @@ public sealed class CatalogService(
 
         var type = new ObjectType
         {
-            Id = Guid.NewGuid(), Key = key, Name = name, Category = category,
+            Id = Guid.NewGuid(),
+            Key = key,
+            Name = name,
+            Category = category,
             AllowedParentTypeKeys = parents.Distinct(StringComparer.Ordinal).ToArray(),
             AttributeSchemaJson = JsonSerializer.Serialize(attributes),
         };
         db.ObjectTypes.Add(type);
         db.AuditEvents.Add(new AuditEvent
         {
-            Id = Guid.NewGuid(), ActorId = user.UserId, Action = "CREATE_OBJECT_TYPE",
-            TargetType = "ObjectType", TargetId = type.Id, Outcome = "Allowed", OccurredAtUtc = DateTime.UtcNow,
+            Id = Guid.NewGuid(),
+            ActorId = user.UserId,
+            Action = "CREATE_OBJECT_TYPE",
+            TargetType = "ObjectType",
+            TargetId = type.Id,
+            Outcome = "Allowed",
+            OccurredAtUtc = DateTime.UtcNow,
         });
         try
         {
@@ -239,15 +247,14 @@ public sealed class CatalogService(
             .Include(o => o.ReuseGrants).ThenInclude(g => g.TargetWorkspace)
             .FirstOrDefaultAsync(o => o.Id == id, ct);
 
-        if (obj is null)
+        if (obj is null || !policy.CanReadObject(user, obj, obj.ReuseGrants, utcNow, out var isReusedViaGrant))
         {
+            await RecordAuditAsync(user.UserId, "READ_OBJECT", "CatalogObject", id, null, "Denied", "Object unavailable to caller.", ct);
+            if (revealSensitive)
+            {
+                await RecordAuditAsync(user.UserId, "REVEAL_SENSITIVE_RELATIONSHIP_LIST", "CatalogRelationship", null, null, "Denied", "Object detail unavailable to caller.", ct);
+            }
             return ServiceResult<CatalogObjectDetailDto>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
-        }
-
-        if (!policy.CanReadObject(user, obj, obj.ReuseGrants, utcNow, out var isReusedViaGrant))
-        {
-            await RecordAuditAsync(user.UserId, "READ_OBJECT", "CatalogObject", id, obj.WorkspaceId, "Denied", "Unauthorized object read attempt.", ct);
-            return ServiceResult<CatalogObjectDetailDto>.Fail(403, "OBJECT_ACCESS_DENIED", "You are not authorized to access this catalog object.");
         }
 
         var allowReveal = false;
@@ -256,6 +263,7 @@ public sealed class CatalogService(
             if (!policy.CanRevealSensitive(user, obj.WorkspaceId))
             {
                 await RecordAuditAsync(user.UserId, "REVEAL_SENSITIVE", "CatalogObject", id, obj.WorkspaceId, "Denied", "Missing reveal grant or insufficient clearance.", ct);
+                await RecordAuditAsync(user.UserId, "REVEAL_SENSITIVE_RELATIONSHIP_LIST", "CatalogRelationship", null, null, "Denied", "Object detail reveal was denied.", ct);
                 return ServiceResult<CatalogObjectDetailDto>.Fail(403, "SENSITIVE_REVEAL_DENIED", "You are not authorized to reveal sensitive fields for this object.");
             }
 
@@ -306,8 +314,13 @@ public sealed class CatalogService(
                 continue;
             }
 
-            var relReveal = allowReveal && policy.CanRevealSensitive(user, rel.WorkspaceId);
-            var dto = CatalogProjectionMapper.ToRelationshipDto(rel, relReveal, policy.CanRevealSensitive(user, rel.WorkspaceId));
+            var canReveal = policy.CanRevealSensitive(user, rel.WorkspaceId);
+            if (allowReveal)
+            {
+                TrackRelationshipReveal(user, rel, canReveal);
+            }
+
+            var dto = CatalogProjectionMapper.ToRelationshipDto(rel, allowReveal && canReveal, canReveal);
             if (rel.SourceObjectId == obj.Id)
             {
                 outgoing.Add(dto);
@@ -336,6 +349,11 @@ public sealed class CatalogService(
                 g.CreatedAtUtc,
                 g.ExpiresAtUtc))
             .ToList();
+
+        if (allowReveal)
+        {
+            await db.SaveChangesAsync(ct);
+        }
 
         var summary = CatalogProjectionMapper.ToSummary(obj, isReusedViaGrant, allowReveal, visibleParentKey,
             policy.CanRevealSensitive(user, obj.WorkspaceId));
@@ -519,8 +537,9 @@ public sealed class CatalogService(
             return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_CLASSIFICATION", "Classification is invalid.");
         }
 
-        var obj = await db.CatalogObjects.Include(o => o.ObjectType).FirstOrDefaultAsync(o => o.Id == id, ct);
-        if (obj is null)
+        var obj = await db.CatalogObjects.Include(o => o.ObjectType).Include(o => o.ReuseGrants)
+            .FirstOrDefaultAsync(o => o.Id == id, ct);
+        if (!CanSeeObject(user, obj, DateTime.UtcNow))
         {
             return ServiceResult<CatalogObjectDetailDto>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
         }
@@ -597,10 +616,14 @@ public sealed class CatalogService(
     public async Task<ServiceResult<CatalogObjectDetailDto>> RetireObjectAsync(
         UserContext user, Guid id, RetireObjectRequest request, CancellationToken ct)
     {
-        var obj = await db.CatalogObjects.FirstOrDefaultAsync(o => o.Id == id, ct);
-        if (obj is null || !policy.CanEditObject(user, obj))
+        var obj = await db.CatalogObjects.Include(o => o.ReuseGrants).FirstOrDefaultAsync(o => o.Id == id, ct);
+        if (!CanSeeObject(user, obj, DateTime.UtcNow))
         {
             return ServiceResult<CatalogObjectDetailDto>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
+        }
+        if (!policy.CanEditObject(user, obj))
+        {
+            return ServiceResult<CatalogObjectDetailDto>.Fail(403, "OBJECT_EDIT_DENIED", "You do not have permission to retire this canonical object.");
         }
         if (obj.RowVersion != request.ExpectedRowVersion)
         {
@@ -616,9 +639,14 @@ public sealed class CatalogService(
         obj.UpdatedAtUtc = DateTime.UtcNow;
         db.AuditEvents.Add(new AuditEvent
         {
-            Id = Guid.NewGuid(), ActorId = user.UserId, Action = "RETIRE_OBJECT",
-            TargetType = "CatalogObject", TargetId = id, WorkspaceId = obj.WorkspaceId,
-            Outcome = "Allowed", OccurredAtUtc = obj.UpdatedAtUtc,
+            Id = Guid.NewGuid(),
+            ActorId = user.UserId,
+            Action = "RETIRE_OBJECT",
+            TargetType = "CatalogObject",
+            TargetId = id,
+            WorkspaceId = obj.WorkspaceId,
+            Outcome = "Allowed",
+            OccurredAtUtc = obj.UpdatedAtUtc,
         });
         try
         {
@@ -642,9 +670,10 @@ public sealed class CatalogService(
 
         var obj = await db.CatalogObjects
             .Include(o => o.ObjectType)
+            .Include(o => o.ReuseGrants)
             .FirstOrDefaultAsync(o => o.Id == id, ct);
 
-        if (obj is null)
+        if (!CanSeeObject(user, obj, DateTime.UtcNow))
         {
             return ServiceResult<CatalogObjectDetailDto>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
         }
@@ -670,9 +699,10 @@ public sealed class CatalogService(
         {
             var newParent = await db.CatalogObjects
                 .Include(p => p.ObjectType)
+                .Include(p => p.ReuseGrants)
                 .FirstOrDefaultAsync(p => p.Id == request.NewParentObjectId.Value && p.Lifecycle == RecordLifecycle.Active, ct);
 
-            if (newParent is null)
+            if (!CanSeeObject(user, newParent, DateTime.UtcNow))
             {
                 return ServiceResult<CatalogObjectDetailDto>.Fail(422, "INVALID_PARENT", "Target parent object does not exist.");
             }
@@ -746,7 +776,7 @@ public sealed class CatalogService(
             return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "The catalog object changed. Reload and retry.");
         }
         catch (Exception ex) when (ex.GetBaseException() is PostgresException
-            { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected })
+        { SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected })
         {
             return ServiceResult<CatalogObjectDetailDto>.Fail(409, "CONCURRENCY_CONFLICT", "Concurrent hierarchy move conflict; please retry.");
         }
@@ -763,15 +793,40 @@ public sealed class CatalogService(
     {
         if (revealSensitive && !policy.CanRequestRevealGlobally(user))
         {
+            await RecordAuditAsync(user.UserId, "REVEAL_SENSITIVE_RELATIONSHIP_LIST", "CatalogRelationship", null, workspaceId, "Denied", "Caller lacks relationship reveal permission.", ct);
             return ServiceResult<IReadOnlyList<RelationshipDto>>.Fail(403, "SENSITIVE_REVEAL_DENIED", "Caller is not authorized to reveal sensitive relationship details.");
         }
 
         if (workspaceId.HasValue && !user.HasWorkspaceAccess(workspaceId.Value))
         {
+            if (revealSensitive)
+            {
+                await RecordAuditAsync(user.UserId, "REVEAL_SENSITIVE_RELATIONSHIP_LIST", "CatalogRelationship", null, workspaceId, "Denied", "Relationship workspace unavailable to caller.", ct);
+            }
             return ServiceResult<IReadOnlyList<RelationshipDto>>.Fail(403, "WORKSPACE_ACCESS_DENIED", "Caller does not have access to the requested workspace.");
         }
 
         var utcNow = DateTime.UtcNow;
+        if (objectId.HasValue)
+        {
+            var subject = await db.CatalogObjects.AsNoTracking().Include(o => o.ReuseGrants)
+                .FirstOrDefaultAsync(o => o.Id == objectId.Value, ct);
+            if (!CanSeeObject(user, subject, utcNow))
+            {
+                if (revealSensitive)
+                {
+                    await RecordAuditAsync(user.UserId, "REVEAL_SENSITIVE_RELATIONSHIP_LIST", "CatalogRelationship", null, workspaceId, "Denied", "Relationship filter object unavailable to caller.", ct);
+                }
+                return ServiceResult<IReadOnlyList<RelationshipDto>>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
+            }
+        }
+
+        if (revealSensitive && workspaceId is Guid scopedWorkspace && !policy.CanRevealSensitive(user, scopedWorkspace))
+        {
+            await RecordAuditAsync(user.UserId, "REVEAL_SENSITIVE_RELATIONSHIP_LIST", "CatalogRelationship", null, workspaceId, "Denied", "Caller lacks reveal permission in the requested workspace.", ct);
+            return ServiceResult<IReadOnlyList<RelationshipDto>>.Fail(403, "SENSITIVE_REVEAL_DENIED", "Caller is not authorized to reveal sensitive relationship details.");
+        }
+
         var query = db.CatalogRelationships
             .AsNoTracking()
             .Include(r => r.SourceObject).ThenInclude(o => o.ReuseGrants)
@@ -800,8 +855,17 @@ public sealed class CatalogService(
                 continue;
             }
 
-            var allowReveal = revealSensitive && policy.CanRevealSensitive(user, rel.WorkspaceId);
-            visible.Add(CatalogProjectionMapper.ToRelationshipDto(rel, allowReveal, policy.CanRevealSensitive(user, rel.WorkspaceId)));
+            var canReveal = policy.CanRevealSensitive(user, rel.WorkspaceId);
+            if (revealSensitive)
+            {
+                TrackRelationshipReveal(user, rel, canReveal);
+            }
+            visible.Add(CatalogProjectionMapper.ToRelationshipDto(rel, revealSensitive && canReveal, canReveal));
+        }
+
+        if (revealSensitive)
+        {
+            await RecordAuditAsync(user.UserId, "REVEAL_SENSITIVE_RELATIONSHIP_LIST", "CatalogRelationship", null, workspaceId, "Allowed", "Relationship reveal request evaluated within authorized scope.", ct);
         }
 
         return ServiceResult<IReadOnlyList<RelationshipDto>>.Ok(visible);
@@ -864,12 +928,11 @@ public sealed class CatalogService(
             .Include(o => o.ReuseGrants)
             .FirstOrDefaultAsync(o => o.Id == request.TargetObjectId && o.Lifecycle == RecordLifecycle.Active, ct);
 
-        if (source is null || target is null)
-        {
-            return ServiceResult<RelationshipDto>.Fail(422, "ENDPOINT_NOT_FOUND", "Both source and target canonical objects must exist and be active.");
-        }
-
         var utcNow = DateTime.UtcNow;
+        if (!CanSeeObject(user, source, utcNow) || !CanSeeObject(user, target, utcNow))
+        {
+            return ServiceResult<RelationshipDto>.Fail(404, "ENDPOINT_NOT_FOUND", "A relationship endpoint is unavailable.");
+        }
 
         // Enforce explicit cross-workspace reuse grants for both endpoints!
         if (!policy.CanUseObjectInWorkspace(user, source, request.WorkspaceId, source.ReuseGrants, utcNow))
@@ -958,9 +1021,10 @@ public sealed class CatalogService(
     {
         var obj = await db.CatalogObjects
             .AsNoTracking()
+            .Include(o => o.ReuseGrants)
             .FirstOrDefaultAsync(o => o.Id == objectId && o.Lifecycle == RecordLifecycle.Active, ct);
 
-        if (obj is null)
+        if (!CanSeeObject(user, obj, DateTime.UtcNow))
         {
             return ServiceResult<ReuseGrantDto>.Fail(404, "OBJECT_NOT_FOUND", "Catalog object not found.");
         }
@@ -1037,6 +1101,23 @@ public sealed class CatalogService(
             existing.CreatedAtUtc,
             existing.ExpiresAtUtc));
     }
+
+    private bool CanSeeObject(UserContext user, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] CatalogObject? obj, DateTime utcNow) =>
+        obj is not null && policy.CanReadObject(user, obj, obj.ReuseGrants, utcNow, out _);
+
+    private void TrackRelationshipReveal(UserContext user, CatalogRelationship relationship, bool allowed) =>
+        db.AuditEvents.Add(new AuditEvent
+        {
+            Id = Guid.NewGuid(),
+            ActorId = user.UserId,
+            Action = "REVEAL_SENSITIVE_RELATIONSHIP",
+            TargetType = "CatalogRelationship",
+            TargetId = relationship.Id,
+            WorkspaceId = relationship.WorkspaceId,
+            Outcome = allowed ? "Allowed" : "Denied",
+            DetailsRedacted = allowed ? "Relationship reveal authorized." : "Relationship reveal permission denied.",
+            OccurredAtUtc = DateTime.UtcNow,
+        });
 
     private async Task RecordAuditAsync(
         string actorId,
