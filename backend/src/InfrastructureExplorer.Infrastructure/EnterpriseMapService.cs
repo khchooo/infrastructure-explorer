@@ -71,6 +71,54 @@ public sealed record EnterpriseMapSearchHitDto(
     string WorkspaceKey,
     int PublishedDiagramCount);
 
+public sealed record DomainMapMemberObjectDto(
+    Guid ObjectId,
+    string ObjectKey,
+    string Title,
+    string ObjectTypeKey,
+    string Category,
+    bool IsShared);
+
+public sealed record EnterpriseDomainSummaryDto(
+    Guid DiagramId,
+    string Title,
+    Guid WorkspaceId,
+    string WorkspaceKey,
+    Guid ReleaseId,
+    int ReleaseVersion,
+    DateTime PublishedAtUtc,
+    int ObjectCount,
+    int RelationshipCount,
+    int SharedObjectCount,
+    DomainMapMemberObjectDto[] Objects);
+
+public sealed record SharedDomainObjectDto(
+    Guid ObjectId,
+    string ObjectKey,
+    string Title,
+    string ObjectTypeKey,
+    string Category,
+    Guid WorkspaceId,
+    string WorkspaceKey,
+    string OwnerTeam,
+    string Classification,
+    bool IsReusedViaGrant,
+    int PublishedDiagramCount,
+    NodeProvenanceDto[] Domains);
+
+public sealed record DomainObjectMembershipDto(
+    Guid DiagramId,
+    Guid ObjectId);
+
+public sealed record EnterpriseDomainMapDto(
+    string Mode,
+    int PublishedDiagramCount,
+    int CanonicalObjectCount,
+    int SharedObjectCount,
+    EnterpriseDomainSummaryDto[] Domains,
+    SharedDomainObjectDto[] SharedObjects,
+    DomainObjectMembershipDto[] Memberships);
+
 public sealed class EnterpriseMapService(ExplorerDbContext db, AuthorizationPolicyService policy)
 {
     public const int DefaultOverviewLimit = 150;
@@ -278,6 +326,84 @@ public sealed class EnterpriseMapService(ExplorerDbContext db, AuthorizationPoli
         return ServiceResult<EnterpriseMapSearchHitDto[]>.Ok(hits);
     }
 
+    public async Task<ServiceResult<EnterpriseDomainMapDto>> GetDomainMapAsync(
+        UserContext user,
+        CancellationToken ct)
+    {
+        var graph = await LoadAuthorizedPublishedGraphAsync(user, ct);
+
+        var sharedIds = graph.Nodes.Values
+            .Where(n => n.Provenance.Count > 1)
+            .Select(n => n.Object.Id)
+            .ToHashSet();
+
+        var domains = graph.AuthorizedDiagrams
+            .OrderBy(d => d.DiagramTitle, StringComparer.OrdinalIgnoreCase)
+            .Select(d =>
+            {
+                var members = d.ObjectIds
+                    .Where(graph.Nodes.ContainsKey)
+                    .Select(id => graph.Nodes[id].Object)
+                    .OrderBy(o => o.Title, StringComparer.OrdinalIgnoreCase)
+                    .Select(o => new DomainMapMemberObjectDto(
+                        o.Id,
+                        o.ObjectKey,
+                        o.Title,
+                        o.ObjectType.Key,
+                        o.ObjectType.Category,
+                        sharedIds.Contains(o.Id)))
+                    .ToArray();
+
+                return new EnterpriseDomainSummaryDto(
+                    d.DiagramId,
+                    d.DiagramTitle,
+                    d.WorkspaceId,
+                    d.WorkspaceKey,
+                    d.ReleaseId,
+                    d.ReleaseVersion,
+                    d.PublishedAtUtc,
+                    members.Length,
+                    d.EdgeCount,
+                    members.Count(m => m.IsShared),
+                    members);
+            })
+            .ToArray();
+
+        var sharedObjects = graph.Nodes.Values
+            .Where(n => sharedIds.Contains(n.Object.Id))
+            .OrderByDescending(n => n.Provenance.Count)
+            .ThenBy(n => n.Object.Title, StringComparer.OrdinalIgnoreCase)
+            .Select(n => new SharedDomainObjectDto(
+                n.Object.Id,
+                n.Object.ObjectKey,
+                n.Object.Title,
+                n.Object.ObjectType.Key,
+                n.Object.ObjectType.Category,
+                n.Object.WorkspaceId,
+                n.Object.Workspace.Key,
+                n.Object.OwnerTeam,
+                n.Object.Classification.ToString(),
+                n.IsReusedViaGrant,
+                n.Provenance.Count,
+                [.. n.Provenance.OrderBy(p => p.DiagramTitle, StringComparer.OrdinalIgnoreCase)]))
+            .ToArray();
+
+        var memberships = domains
+            .SelectMany(d => d.Objects
+                .Where(o => o.IsShared)
+                .Select(o => new DomainObjectMembershipDto(d.DiagramId, o.ObjectId)))
+            .ToArray();
+
+        return ServiceResult<EnterpriseDomainMapDto>.Ok(new EnterpriseDomainMapDto(
+            Mode: "ArchitectureMode",
+            PublishedDiagramCount: domains.Length,
+            CanonicalObjectCount: graph.Nodes.Count,
+            SharedObjectCount: sharedObjects.Length,
+            Domains: domains,
+            SharedObjects: sharedObjects,
+            Memberships: memberships));
+    }
+
     private async Task<AuthorizedPublishedGraph> LoadAuthorizedPublishedGraphAsync(UserContext user, CancellationToken ct)
     {
         var accessibleWorkspaces = user.AccessibleWorkspaceIds.ToArray();
@@ -346,6 +472,7 @@ public sealed class EnterpriseMapService(ExplorerDbContext db, AuthorizationPoli
         var now = DateTime.UtcNow;
         var canonicalNodes = new Dictionary<Guid, AggregatedNode>();
         var canonicalEdges = new Dictionary<Guid, AggregatedEdge>();
+        var authorizedDiagrams = new List<AuthorizedDiagramInfo>();
 
         foreach (var diagram in diagrams)
         {
@@ -397,6 +524,17 @@ public sealed class EnterpriseMapService(ExplorerDbContext db, AuthorizationPoli
             {
                 continue;
             }
+
+            authorizedDiagrams.Add(new AuthorizedDiagramInfo(
+                diagram.DiagramId,
+                diagram.DiagramTitle,
+                diagram.WorkspaceId,
+                diagram.WorkspaceKey,
+                diagram.ReleaseId,
+                diagram.ReleaseVersion,
+                diagram.PublishedAtUtc,
+                [.. placedIds],
+                dEdges.Count));
 
             var nodeProv = new NodeProvenanceDto(
                 diagram.DiagramId, diagram.DiagramTitle, diagram.WorkspaceId, diagram.WorkspaceKey,
@@ -460,7 +598,7 @@ public sealed class EnterpriseMapService(ExplorerDbContext db, AuthorizationPoli
             inList.Add(edge);
         }
 
-        return new AuthorizedPublishedGraph(canonicalNodes, canonicalEdges, incoming, outgoing);
+        return new AuthorizedPublishedGraph(canonicalNodes, canonicalEdges, incoming, outgoing, authorizedDiagrams);
     }
 
     private static IEnumerable<Guid> EnumerateAuthorizedNeighbors(
@@ -629,13 +767,25 @@ public sealed class EnterpriseMapService(ExplorerDbContext db, AuthorizationPoli
         public List<EdgeProvenanceDto> Provenance { get; } = provenance;
     }
 
+    private sealed record AuthorizedDiagramInfo(
+        Guid DiagramId,
+        string DiagramTitle,
+        Guid WorkspaceId,
+        string WorkspaceKey,
+        Guid ReleaseId,
+        int ReleaseVersion,
+        DateTime PublishedAtUtc,
+        Guid[] ObjectIds,
+        int EdgeCount);
+
     private sealed record AuthorizedPublishedGraph(
         Dictionary<Guid, AggregatedNode> Nodes,
         Dictionary<Guid, AggregatedEdge> Edges,
         Dictionary<Guid, List<AggregatedEdge>> Incoming,
-        Dictionary<Guid, List<AggregatedEdge>> Outgoing)
+        Dictionary<Guid, List<AggregatedEdge>> Outgoing,
+        List<AuthorizedDiagramInfo> AuthorizedDiagrams)
     {
-        public static readonly AuthorizedPublishedGraph Empty = new([], [], [], []);
+        public static readonly AuthorizedPublishedGraph Empty = new([], [], [], [], []);
     }
 
     private sealed record PublishedDiagramRow(

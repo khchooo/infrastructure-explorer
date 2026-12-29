@@ -18,7 +18,9 @@ public sealed record PortfolioDomainCardDto(
     int EdgeCount,
     int ZoneCount,
     bool CanEdit,
-    PortfolioPreviewNodeDto[] PreviewNodes);
+    PortfolioPreviewNodeDto[] PreviewNodes,
+    string? Description = null,
+    string? Rto = null);
 
 public sealed record BrowseCategoryCountDto(string CategoryKey, int Count);
 
@@ -97,6 +99,7 @@ public sealed class PortfolioService(
         var apisResult = await apiService.ListApisAsync(user, null, null, null, ct);
         var visibleApis = apisResult.IsSuccess && apisResult.Value is not null ? apisResult.Value : [];
 
+        var visibleById = visibleObjects.ToDictionary(o => o.Id);
         var diagrams = await builderService.ListAsync(user, ct);
         var domainCards = new List<PortfolioDomainCardDto>();
         foreach (var diagram in diagrams)
@@ -113,6 +116,16 @@ public sealed class PortfolioService(
             var history = await builderService.HistoryAsync(user, diagram.Id, ct);
             var publishedAt = history?.FirstOrDefault(r => r.Id == activeReleaseId)?.PublishedAt ?? DateTime.UtcNow;
             var ws = allWorkspaces.GetValueOrDefault(diagram.WorkspaceId);
+            string? definedRto = null;
+            foreach (var node in release.Graph.Nodes)
+            {
+                if (visibleById.TryGetValue(node.ObjectId, out var obj)
+                    && TryReadStringAttr(obj.AttributesJson, "rto", out var rtoVal))
+                {
+                    definedRto = rtoVal;
+                    break;
+                }
+            }
             domainCards.Add(new PortfolioDomainCardDto(
                 diagram.Id,
                 diagram.Title,
@@ -126,7 +139,9 @@ public sealed class PortfolioService(
                 release.Graph.Edges.Length,
                 release.Graph.Zones?.Length ?? 0,
                 diagram.CanEdit,
-                [.. release.Graph.Nodes.Take(4).Select(n => new PortfolioPreviewNodeDto(n.ObjectId, n.Key, n.Title, n.Category))]));
+                [.. release.Graph.Nodes.Take(4).Select(n => new PortfolioPreviewNodeDto(n.ObjectId, n.Key, n.Title, n.Category))],
+                ws?.Description,
+                definedRto));
         }
 
         var teamCount = visibleObjects
@@ -259,6 +274,14 @@ public sealed class PortfolioService(
         {
             return "identity";
         }
+        if (typeKey == "storage" || cat == "storage")
+        {
+            return "storage";
+        }
+        if (typeKey == "hardware" || keyUpper.StartsWith("HW-", StringComparison.Ordinal))
+        {
+            return "servers";
+        }
         if (typeKey == "database")
         {
             return "databases";
@@ -284,6 +307,35 @@ public sealed class PortfolioService(
             return "servers";
         }
         return "applications";
+    }
+
+    private static bool TryReadStringAttr(string? json, string key, out string value)
+    {
+        value = string.Empty;
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return false;
+        }
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && doc.RootElement.TryGetProperty(key, out var prop)
+                && prop.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                var str = prop.GetString()?.Trim();
+                if (!string.IsNullOrWhiteSpace(str))
+                {
+                    value = str;
+                    return true;
+                }
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+        return false;
     }
 
     private static BrowseCategoryCountDto[] ComputeBrowseCategoryCounts(List<CatalogObject> objects)

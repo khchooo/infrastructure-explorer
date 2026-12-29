@@ -1,6 +1,6 @@
 # Infrastructure Explorer
 
-Internal bank infrastructure catalog, architecture knowledge platform, and interactive architecture map (**`M2`–`M5B` Core Architecture Platform**: Unified ASH Corporate Light/Dark Workspace, Infrastructure Portfolio Overview, 12-Category Browse, Object Library, Architecture Builder with Presentation Zones & Undo/Redo, Enterprise Map & Dependency Explorer, Scoped Object Detail, API Catalog, `EN`/`HY`/`RU` UI, and 7-domain synthetic portfolio including Enterprise AI Agent) on **React + TypeScript (Vite)**, **ASP.NET Core (.NET 10 LTS)**, and **PostgreSQL 16+**.
+Internal bank infrastructure catalog, architecture knowledge platform, and interactive architecture map (**`M2`–`M5C` Core Architecture Platform**: Unified ASH Corporate Light/Dark Workspace, Unified React Flow Graph Engine with SVG `<animateMotion>` Flow Particles & Traffic-Flow Dimming, Read-Only Published Architecture View, Domain-to-Shared-Object Enterprise Map, Dedicated Dependency Explorer, Multilevel Scoped Object Detail, Streamlined Architecture Builder, API Catalog, `EN`/`HY`/`RU` UI, and expanded 7-domain synthetic portfolio) on **React + TypeScript (Vite)**, **ASP.NET Core (.NET 10 LTS)**, and **PostgreSQL 16+**.
 
 ## Quick Start (Local / Remote Development)
 
@@ -57,29 +57,32 @@ cd frontend && npm run format:check && npm run lint && npm run build && npm test
 dotnet run --project backend/src/InfrastructureExplorer.Api -- --migrate --seed
 ```
 
-## Architecture Builder
+## Published Architecture View & Architecture Builder
 
-Open **Architecture Builder** from the catalog or visit `/builder` on the same local frontend. Choose an editor identity and create a diagram in an editable workspace. Add canonical objects from the catalog, arrange them, and connect placements with a catalog relationship. Save before publishing. For a four-eyes diagram, submit as the editor, approve as a different workspace Admin, and publish the approved draft. Published releases are available from Version history.
+- **Published Architecture View (`/diagram`):** Clicking any domain on **Overview** (`/`) or **Enterprise Architecture** (`/architecture`) opens the clean read-only Published Architecture View with `Published · v2` release indicators, real defined recovery metadata (`RTO`), animated SVG `<animateMotion>` logical flow particles, intelligent traffic-flow category dimming (preserving layout and unrelated edges), `Find on diagram` centering, a slide-over `Object Details` drawer (closed by default), and an explicit **Edit diagram** action for authorized editors.
+- **Architecture Builder (`/builder`):** Clicking **Edit diagram** opens the diagram's editable draft directly (`/builder?diagram=<id>&mode=draft`). Create or reuse canonical objects, connect via canvas handles or the Connection Form dialog, add presentation zones, run zone-respecting ELK Auto-Layout, use 1-drag = 1-step **Undo/Redo**, toggle **Preview**, save drafts with optimistic concurrency, and publish immutable releases (direct or four-eyes approval).
 
 ## Enterprise Map & Dependency Explorer
 
-Open **Enterprise Map** from the catalog or visit `/enterprise-map` to explore the unified architecture graph built strictly from authorized active published releases (unpublished drafts are excluded). Press `Ctrl+K` to search published objects, filter by workspace, category, or relationship type, and select any canonical object to launch **Dependency Explorer** with `Both`, `Upstream (Dependents)`, or `Downstream (Dependencies)` bounded traversal (`1`–`4` hops) plus incremental branch expand/collapse. Click any object or relationship provenance link to open its exact immutable published release in `/builder` and return via **Back to Enterprise Map** with navigation and canvas state restored.
+- **Enterprise Map (`/enterprise-map`):** Opens on the **Domain & Shared Objects** board backed by server-authorized `GET /api/v1/enterprise-map/domains`, showing architecture domain summaries, shared canonical objects reused across multiple published domains, and undirected dashed membership curves visually distinct from typed infrastructure relationships. Switch to **Unified Topology** for the full published enterprise graph.
+- **Dependency Explorer (`/dependency-explorer`):** Focus any canonical object to traverse **Both**, **Upstream (Dependents)**, or **Downstream (Dependencies)** (`1`–`4` hops) with relationship-type filters, incremental branch expand/collapse, a slide-over inspector, and a **Relationships and published sources** provenance table linking straight to the exact immutable published release in `/diagram` with full **Back** state restoration.
 
-## Scoped Object Detail, API Catalog, EN/HY/RU Localization & Enterprise AI Agent
+## Scoped Object Detail, API Catalog, EN/HY/RU Localization & Expanded 7-Domain Portfolio
 
-Open **Detailed View** from the catalog, Architecture Builder, Enterprise Map, or directly at `/object-detail`:
-- **Scoped internal view (`AC-005`, `BR-006`):** The **Internal Services** React Flow canvas renders only authorized direct containment children of the selected canonical object and edges between those direct children—never peers, parents, grandchildren, or external systems. Select any child with sub-services (such as `SVC-AI-ORCHESTRATOR`) to drill down recursively, and click **Back** to restore the previous object, tab, selection, and viewport.
+Open **Detailed View** from the slide-over inspector, catalog, Architecture Builder, Enterprise Map, or directly at `/object-detail`:
+- **Multilevel scoped drill-down (`AC-005`, `BR-006`):** Renders only authorized direct containment children and internal edges using the unified `frontend/src/graph/` engine (including 4-level Jira Data Center `Jira DC → Jira Node 01 → Jira Application Core → Workflow Engine` and 3-level Enterprise AI Agent `AI Agent → Model Gateway → GPU Server A → Hardware Components`). **Back to parent** restores exact diagram, release, selection, viewport, flow filter, search term, and inspector state after server-side re-authorization.
 - **Separate External Dependencies & API Catalog:** Inspect upstream callers and downstream external dependencies on **External Dependencies**, and provided/consumed API contracts (`GET`/`POST /api/v1/apis`, `POST /api/v1/apis/{apiId}/consumers`) on **APIs Provided & Consumed**.
-- **EN / ՀՅ / РУ Localization (`NFR-13`):** Switch languages live across all four views via the header `EN` | `ՀՅ` | `РУ` control (persisted in `localStorage`). Canonical banking/architecture terms are documented in `docs/LOCALIZATION_GLOSSARY.md`.
-- **Enterprise AI Agent Synthetic Reference Product:** Seeding (`--migrate --seed`) idempotently populates the 100% synthetic `APP-AI-AGENT` product (`GW-AI-API`, `SVC-AI-ORCHESTRATOR` with sub-services `SVC-AI-TOOL-ROUTER` & `SVC-AI-PROMPT-BUILDER`, `SVC-AI-GUARDRAIL`, `DB-AI-VECTOR-INDEX`, `SVC-AI-MODEL-GW`, Restricted `DB-AI-AUDIT-STORE`, internal/external relationships, and 6 synthetic API contracts).
+- **EN / ՀՅ / РУ Localization & ASH Themes (`NFR-13`, `DEC-03`):** Switch languages (`EN` | `ՀՅ` | `РУ`) and ASH Corporate Light (default) / Dark themes live across all views; toggle **Present** (exit with `Escape`) for distraction-free presentations without losing navigation state.
+- **Expanded 7-Domain Synthetic Portfolio (`--migrate --seed`):** Idempotently seeds all 7 synthetic Bambuchabank domains (`Jira Data Center`, `Digital Channels`, `Payments Switching`, `Data Center & DR`, `Core Ledger`, `Enterprise Identity & Access`, `Enterprise AI Agent`) with immutable `v1` and enriched `v2` published releases and zero real bank data.
 
 ## Repository Structure
 
-- `backend/` — `.NET 10` modular monolith (`Domain`, `Infrastructure` with EF Core PostgreSQL migrations & seeder, `Api`, `Tests`).
-- `frontend/` — React + TypeScript (Vite) catalog, Architecture Builder, Enterprise Map, and Scoped Object Detail UI with offline V4 dark-navy styling and `EN`/`HY`/`RU` translations under `src/i18n/translations/`.
+- `backend/` — `.NET 10` modular monolith (`Domain`, `Infrastructure` with EF Core PostgreSQL migrations & idempotent `M2`–`M5C` seeders, `Api`, `Tests`).
+- `frontend/` — React 19 + TypeScript (Vite) application with unified React Flow graph engine (`src/graph/`), ASH Corporate Light/Dark design tokens (`src/ash-theme.css`), `EN`/`HY`/`RU` translations (`src/i18n/translations/`), and routes `/`, `/architecture`, `/diagram`, `/enterprise-map`, `/dependency-explorer`, `/browse`, `/object-detail`, `/builder`, `/catalog`, `/design-tools`.
 - `docker-compose.yml` & `.env.example` — Repeatable synthetic local PostgreSQL setup (zero real credentials).
 - `AGENTS.md` & `.agents/skills/` — Antigravity rules, role routing, and 12 reusable specialist skills.
 - `docs/` — Planning and architecture documents:
+  - `docs/UX_PARITY_MATRIX.md` — M5C side-by-side live reference comparison, priorities, corrections, and acceptance criteria.
   - `docs/CODEX_SKILL_PACK.md` — Optional Codex tooling and security-first rollout guide.
   - `docs/PROJECT_BRIEF.md` — Product scope, data-source separation, and open decisions.
   - `docs/MILESTONES.md` — Delivery plan (`M0`–`M8` + post-pilot `M9` Failure Simulation).

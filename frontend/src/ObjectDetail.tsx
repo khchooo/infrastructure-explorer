@@ -1,19 +1,5 @@
-import {
-  Background,
-  Controls,
-  Handle,
-  MarkerType,
-  MiniMap,
-  Position,
-  ReactFlow,
-  ReactFlowProvider,
-  useReactFlow,
-  type Edge,
-  type Node,
-  type NodeProps,
-  type Viewport,
-} from '@xyflow/react';
-import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ReactFlowProvider, type Viewport } from '@xyflow/react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { catalogApi, objectDetailApi } from './api/client';
 import type {
   CatalogObjectSummary,
@@ -23,8 +9,15 @@ import type {
   ScopedObjectDetailDto,
 } from './api/types';
 import { AppShell } from './components/AppShell';
+import { buildReturnHref, clearGraphReturnStates, readGraphReturnState } from './graph/navigationState';
+import { ObjectInspector } from './graph/ObjectInspector';
+import {
+  type GraphEdgeInput,
+  type GraphNodeInput,
+  type GraphViewportHandle,
+  TopologyCanvas,
+} from './graph/TopologyCanvas';
 import { useLocale } from './i18n/locales';
-import { useTheme } from './theme';
 import '@xyflow/react/dist/style.css';
 import './object-detail.css';
 
@@ -37,53 +30,7 @@ type DrillSnapshot = {
   viewport: Viewport | null;
 };
 
-type InternalNodeData = {
-  title: string;
-  objectKey: string;
-  objectTypeKey: string;
-  category: string;
-  directChildCount: number;
-  providedApiCount: number;
-  subServiceLabel: string;
-  apiLabel: string;
-};
-
 const AI_AGENT_OBJECT_ID = '22222222-2222-2222-2222-222222222204';
-
-const COLORS: Record<string, string> = {
-  access: '#0A64C8',
-  api: '#0050A1',
-  data: '#A15C0B',
-  auth: '#6145A3',
-  events: '#087B83',
-};
-
-const InternalChildNode = memo(function InternalChildNode({ data }: NodeProps<Node<InternalNodeData>>) {
-  const borderColor = COLORS[data.category] ?? '#7daeff';
-  return (
-    <div className="odetail-node" style={{ borderColor }}>
-      <Handle type="target" position={Position.Left} />
-      <span className="odetail-node-title">{data.title}</span>
-      <span className="odetail-node-key">{data.objectKey}</span>
-      <div className="odetail-node-meta">
-        <span className="odetail-badge">{data.objectTypeKey}</span>
-        {data.directChildCount > 0 && (
-          <span className="odetail-badge">
-            {data.directChildCount} {data.subServiceLabel}
-          </span>
-        )}
-        {data.providedApiCount > 0 && (
-          <span className="odetail-badge">
-            {data.providedApiCount} {data.apiLabel}
-          </span>
-        )}
-      </div>
-      <Handle type="source" position={Position.Right} />
-    </div>
-  );
-});
-
-const NODE_TYPES = { internalChild: InternalChildNode };
 
 function computeInternalPositions(
   children: ScopedInternalChildDto[],
@@ -130,7 +77,7 @@ function computeInternalPositions(
   sortedCols.forEach((col, colIndex) => {
     const items = buckets.get(col) ?? [];
     items.forEach((item, rowIndex) => {
-      positions.set(item.id, { x: 40 + colIndex * 420, y: 40 + rowIndex * 145 });
+      positions.set(item.id, { x: 40 + colIndex * 360, y: 40 + rowIndex * 130 });
     });
   });
   return positions;
@@ -140,11 +87,14 @@ export default function ObjectDetail() {
   const { messages } = useLocale();
   const t = messages.detail;
   const tc = messages.common;
+  const s = messages.shell;
   const urlParams = useMemo(() => new URLSearchParams(location.search), []);
   const initialObjectId = urlParams.get('id') ?? '';
   const initialUser = urlParams.get('user') ?? '';
   const returnMapToken = urlParams.get('returnMap') ?? '';
+  const returnToken = urlParams.get('returnToken') ?? '';
   const returnFrom = urlParams.get('from') ?? '';
+  const returnState = useMemo(() => readGraphReturnState(returnToken), [returnToken]);
 
   const [identities, setIdentities] = useState<DevIdentitySummary[]>([]);
   const [user, setUser] = useState('');
@@ -159,25 +109,36 @@ export default function ObjectDetail() {
       .listDevIdentities()
       .then((items) => {
         setIdentities(items);
-        const match = initialUser ? items.find((i) => i.userId === initialUser) : null;
+        const preferred = initialUser || returnState?.user || '';
+        const match = preferred ? items.find((i) => i.userId === preferred) : null;
         setUser(match?.userId ?? items[0]?.userId ?? '');
       })
       .catch((err: Error) => setError(err.message));
-  }, [initialUser]);
+  }, [initialUser, returnState]);
 
-  const externalBackHref = returnMapToken
-    ? `/enterprise-map?restore=${encodeURIComponent(returnMapToken)}`
-    : returnFrom === 'builder'
-      ? `/builder?user=${encodeURIComponent(user)}`
-      : returnFrom === 'catalog'
-        ? '/catalog'
-        : '';
+  const externalBackHref = returnState
+    ? buildReturnHref(returnToken, returnState)
+    : returnMapToken
+      ? `/enterprise-map?restore=${encodeURIComponent(returnMapToken)}`
+      : returnFrom === 'builder'
+        ? `/builder?user=${encodeURIComponent(user)}`
+        : returnFrom === 'catalog'
+          ? '/catalog'
+          : '';
 
-  const externalBackLabel = returnMapToken
-    ? t.backToMap
-    : returnFrom === 'builder'
-      ? t.backToBuilder
-      : t.backToCatalog;
+  const externalBackLabel = returnState
+    ? returnState.route === '/diagram'
+      ? s.backToParent
+      : returnState.route === '/builder'
+        ? t.backToBuilder
+        : returnState.route === '/dependency-explorer'
+          ? tc.back
+          : t.backToMap
+    : returnMapToken
+      ? t.backToMap
+      : returnFrom === 'builder'
+        ? t.backToBuilder
+        : t.backToCatalog;
 
   return (
     <AppShell
@@ -187,7 +148,10 @@ export default function ObjectDetail() {
       skipLabel={t.skipToDetail}
       identities={identities}
       user={user}
-      onUserChange={setUser}
+      onUserChange={(next) => {
+        clearGraphReturnStates();
+        setUser(next);
+      }}
       extraTopControls={
         externalBackHref ? (
           <a href={externalBackHref} className="pill" data-testid="detail-external-back">
@@ -210,7 +174,11 @@ export default function ObjectDetail() {
         )}
         {user && (
           <ReactFlowProvider key={user}>
-            <ObjectDetailWorkspace user={user} initialObjectId={initialObjectId} />
+            <ObjectDetailWorkspace
+              user={user}
+              initialObjectId={initialObjectId}
+              externalBackHref={externalBackHref}
+            />
           </ReactFlowProvider>
         )}
       </div>
@@ -218,26 +186,38 @@ export default function ObjectDetail() {
   );
 }
 
-function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initialObjectId: string }) {
+function ObjectDetailWorkspace({
+  user,
+  initialObjectId,
+  externalBackHref,
+}: {
+  user: string;
+  initialObjectId: string;
+  externalBackHref: string;
+}) {
   const { messages } = useLocale();
-  const { theme } = useTheme();
   const t = messages.detail;
+  const s = messages.shell;
 
   const [catalogObjects, setCatalogObjects] = useState<CatalogObjectSummary[]>([]);
   const [objectId, setObjectId] = useState(initialObjectId);
   const [detail, setDetail] = useState<ScopedObjectDetailDto | null>(null);
   const [tab, setTab] = useState<DetailTab>('internal');
   const [selectedChildId, setSelectedChildId] = useState('');
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [flowFilter, setFlowFilter] = useState('');
+  const [findTerm, setFindTerm] = useState('');
   const [drillStack, setDrillStack] = useState<DrillSnapshot[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
-  const [motion, setMotion] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const [motion, setMotion] = useState(
+    () => !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches),
+  );
 
   const pendingRestore = useRef<DrillSnapshot | null>(null);
-  const { fitView, getViewport, setViewport } = useReactFlow();
-  const flowRef = useRef({ fitView, setViewport });
-  flowRef.current = { fitView, setViewport };
+  const canvasRef = useRef<GraphViewportHandle>(null);
+  const returnFocusRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)');
@@ -288,14 +268,15 @@ function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initia
           if (restored.viewport) {
             const vp = restored.viewport;
             requestAnimationFrame(() => {
-              void flowRef.current.setViewport(vp);
+              canvasRef.current?.setViewport(vp);
             });
           }
         } else {
           setSelectedChildId(res.internalChildren[0]?.id ?? '');
+          setInspectorOpen(false);
           requestAnimationFrame(() => {
             if (res.internalChildren.length > 0) {
-              void flowRef.current.fitView({ padding: 0.18 });
+              canvasRef.current?.fitView();
             }
           });
         }
@@ -320,14 +301,15 @@ function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initia
         objectId,
         tab,
         selectedChildId,
-        viewport: tab === 'internal' ? getViewport() : null,
+        viewport: tab === 'internal' ? (canvasRef.current?.getViewport() ?? null) : null,
       };
       setDrillStack((prev) => [...prev, snapshot]);
       setTab('internal');
       setStatus('');
+      setInspectorOpen(false);
       setObjectId(nextObjectId);
     },
-    [objectId, tab, selectedChildId, getViewport],
+    [objectId, tab, selectedChildId],
   );
 
   const drillBack = useCallback(() => {
@@ -336,6 +318,7 @@ function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initia
       const last = prev[prev.length - 1];
       pendingRestore.current = last;
       setStatus('');
+      setInspectorOpen(false);
       setObjectId(last.objectId);
       return prev.slice(0, -1);
     });
@@ -346,50 +329,47 @@ function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initia
     [detail],
   );
 
-  const baseNodes = useMemo(
+  const graphNodes = useMemo<GraphNodeInput[]>(
     () =>
-      (detail?.internalChildren ?? []).map((child) => ({
-        id: child.id,
-        type: 'internalChild' as const,
-        position: positions.get(child.id) ?? { x: 40, y: 40 },
-        ariaLabel: `${child.title}, ${child.objectKey}`,
-        data: {
+      (detail?.internalChildren ?? []).map((child) => {
+        const pos = positions.get(child.id) ?? { x: 40, y: 40 };
+        const badges: string[] = [];
+        if (child.directChildCount > 0) {
+          badges.push(
+            `${child.directChildCount} ${child.directChildCount === 1 ? t.subServiceSingle : t.subServices}`,
+          );
+        }
+        if (child.providedApiCount > 0) {
+          badges.push(
+            `${child.providedApiCount} ${child.providedApiCount === 1 ? t.apiCountSingle : t.apisCount}`,
+          );
+        }
+        return {
+          id: child.id,
+          x: pos.x,
+          y: pos.y,
           title: child.title,
           objectKey: child.objectKey,
           objectTypeKey: child.objectTypeKey,
           category: child.category,
-          directChildCount: child.directChildCount,
-          providedApiCount: child.providedApiCount,
-          subServiceLabel: child.directChildCount === 1 ? t.subServiceSingle : t.subServices,
-          apiLabel: child.providedApiCount === 1 ? t.apiCountSingle : t.apisCount,
-        },
-      })),
+          badges,
+        };
+      }),
     [detail?.internalChildren, positions, t.subServiceSingle, t.subServices, t.apiCountSingle, t.apisCount],
   );
 
-  const flowNodes: Node<InternalNodeData>[] = useMemo(
-    () => baseNodes.map((n) => ({ ...n, selected: n.id === selectedChildId })),
-    [baseNodes, selectedChildId],
-  );
-
-  const flowEdges: Edge[] = useMemo(
+  const graphEdges = useMemo<GraphEdgeInput[]>(
     () =>
-      (detail?.internalEdges ?? []).map((edge) => {
-        const stroke = COLORS[edge.category] ?? '#0A64C8';
-        return {
-          id: edge.relationshipId,
-          type: 'smoothstep',
-          source: edge.sourceObjectId,
-          target: edge.targetObjectId,
-          label: edge.protocol
-            ? `${edge.relationshipTypeName} · ${edge.protocol}`
-            : edge.relationshipTypeName,
-          animated: motion,
-          markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
-          style: { stroke, strokeWidth: 2 },
-        };
-      }),
-    [detail?.internalEdges, motion],
+      (detail?.internalEdges ?? []).map((edge) => ({
+        id: edge.relationshipId,
+        source: edge.sourceObjectId,
+        target: edge.targetObjectId,
+        label: edge.relationshipTypeName,
+        protocol: edge.protocol,
+        category: edge.category,
+        style: 'animated' as const,
+      })),
+    [detail?.internalEdges],
   );
 
   const selectedChild = useMemo(
@@ -455,17 +435,36 @@ function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initia
   }
 
   const aiReferenceAvailable = catalogObjects.some((o) => o.id === AI_AGENT_OBJECT_ID);
+  const directParent =
+    detail && detail.parentChain.length > 0 ? detail.parentChain[detail.parentChain.length - 1] : null;
 
   return (
-    <main id="object-detail-content">
+    <main id="object-detail-content" ref={returnFocusRef} tabIndex={-1}>
       <section className="panel" aria-label={t.selectObject}>
         <div className="odetail-toolbar">
           <div className="inline-row">
-            {drillStack.length > 0 && (
+            {drillStack.length > 0 ? (
               <button type="button" className="btn-primary" data-testid="drill-back-btn" onClick={drillBack}>
-                ← {t.backToPrevious} ({drillStack.length})
+                ← {s.backToParent} ({drillStack.length})
               </button>
-            )}
+            ) : directParent ? (
+              <button
+                type="button"
+                className="btn-primary"
+                data-testid="back-to-parent-btn"
+                onClick={() => setObjectId(directParent.id)}
+              >
+                ← {s.backToParent}
+              </button>
+            ) : externalBackHref ? (
+              <a
+                href={externalBackHref}
+                className="btn-primary ash-btn-link"
+                data-testid="back-to-parent-btn"
+              >
+                ← {s.backToParent}
+              </a>
+            ) : null}
             <label>
               {t.selectObject}
               <select
@@ -501,7 +500,7 @@ function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initia
 
         {detail && (
           <nav aria-label={t.breadcrumbsLabel}>
-            <ol className="odetail-breadcrumbs">
+            <ol className="odetail-breadcrumbs" data-testid="detail-breadcrumbs">
               {detail.parentChain.map((crumb) => (
                 <li key={crumb.id} className="inline-row">
                   <button type="button" onClick={() => drillInto(crumb.id)}>
@@ -570,7 +569,7 @@ function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initia
           <section className="panel" aria-label={detail.object.title}>
             {tab === 'internal' && (
               <div data-testid="panel-internal">
-                <p className="muted" style={{ margin: 0 }}>
+                <p className="muted" style={{ margin: '0 0 10px' }}>
                   {t.internalLegend}
                 </p>
                 {detail.internalChildren.length === 0 ? (
@@ -578,31 +577,36 @@ function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initia
                     {t.noInternalChildren}
                   </p>
                 ) : (
-                  <div className="odetail-canvas ash-graph-canvas">
-                    <ReactFlow
-                      nodes={flowNodes}
-                      edges={flowEdges}
-                      nodeTypes={NODE_TYPES}
-                      colorMode={theme}
-                      fitView
-                      onlyRenderVisibleElements
-                      nodesDraggable={false}
-                      nodesConnectable={false}
-                      deleteKeyCode={null}
-                      onNodeClick={(_, node) => setSelectedChildId(node.id)}
-                      onNodeDoubleClick={(_, node) => drillInto(node.id)}
-                      onNodesChange={(changes) => {
-                        const sel = changes.find((c) => c.type === 'select' && c.selected);
-                        if (sel && sel.type === 'select' && sel.id !== selectedChildId) {
-                          setSelectedChildId(sel.id);
-                        }
-                      }}
-                    >
-                      <Background gap={20} />
-                      <Controls showInteractive={false} />
-                      <MiniMap pannable zoomable />
-                    </ReactFlow>
-                  </div>
+                  <TopologyCanvas
+                    ref={canvasRef}
+                    nodes={graphNodes}
+                    edges={graphEdges}
+                    selectedNodeId={selectedChildId}
+                    flowFilter={flowFilter}
+                    onFlowFilterChange={setFlowFilter}
+                    findTerm={findTerm}
+                    onFindTermChange={setFindTerm}
+                    motion={motion}
+                    onToggleMotion={() => setMotion((prev) => !prev)}
+                    canvasTestId="odetail-stage"
+                    onNodeSelect={(id) => {
+                      setSelectedChildId(id);
+                      setInspectorOpen(true);
+                    }}
+                    inspector={
+                      <ObjectInspector
+                        open={inspectorOpen}
+                        user={user}
+                        objectId={selectedChildId}
+                        fallbackTitle={selectedChild?.title}
+                        fallbackKey={selectedChild?.objectKey}
+                        fallbackCategory={selectedChild?.category}
+                        onClose={() => setInspectorOpen(false)}
+                        onOpenDetailedView={drillInto}
+                        returnFocusRef={returnFocusRef}
+                      />
+                    }
+                  />
                 )}
               </div>
             )}
@@ -847,7 +851,7 @@ function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initia
                 <dd>{detail.object.classification}</dd>
               </dl>
               <a
-                href={`/enterprise-map?focus=${encodeURIComponent(detail.object.id)}&user=${encodeURIComponent(user)}`}
+                href={`/dependency-explorer?focus=${encodeURIComponent(detail.object.id)}&user=${encodeURIComponent(user)}`}
                 className="pill"
                 style={{ display: 'inline-block', marginTop: 8 }}
               >
@@ -888,7 +892,7 @@ function ObjectDetailWorkspace({ user, initialObjectId }: { user: string; initia
                         {prov.workspaceKey} · {messages.map.release} {prov.releaseVersion}
                       </small>
                       <a
-                        href={`/builder?diagram=${encodeURIComponent(prov.diagramId)}&release=${encodeURIComponent(prov.releaseId)}&highlightNode=${encodeURIComponent(detail.object.id)}&user=${encodeURIComponent(user)}`}
+                        href={`/diagram?id=${encodeURIComponent(prov.diagramId)}&release=${encodeURIComponent(prov.releaseId)}&user=${encodeURIComponent(user)}`}
                       >
                         {t.openSourceRelease}
                       </a>

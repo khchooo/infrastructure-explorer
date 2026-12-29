@@ -7,6 +7,7 @@ import type {
   CreateObjectPayload,
   CreateRelationshipPayload,
   DevIdentitySummary,
+  EnterpriseDomainMapDto,
   EnterpriseMapResponseDto,
   EnterpriseMapSearchHitDto,
   GlobalSearchResultDto,
@@ -188,6 +189,8 @@ export const enterpriseMapApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request<EnterpriseMapSearchHitDto[]>(`/api/v1/enterprise-map/search${suffix}`, userId);
   },
+
+  getDomainMap: (userId: string) => request<EnterpriseDomainMapDto>('/api/v1/enterprise-map/domains', userId),
 };
 
 export const objectDetailApi = {

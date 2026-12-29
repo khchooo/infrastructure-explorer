@@ -134,7 +134,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M5B — Unified ASH Shell, Light/Dark Theme, Topology Zones & 7-Domain Synthetic Portfolio *(Approved UX Parity Extension)*
+### M5B — Unified ASH Shell, Light/Dark Theme, Topology Zones & 7-Domain Synthetic Portfolio *(Completed in PR #8)*
 - **Goal:** Deliver the unified ASH Corporate Light + Dark design system, 248 px collapsible workspace shell, Global Search (`Ctrl+K`), portfolio overview, 12-category browse view, design tool tabs, presentation zones, undo/redo, orthogonal edges with traffic-flow filters, accordion Object Details inspector, and 7-domain synthetic portfolio backed by real PostgreSQL and server-side RBAC.
 - **Dependencies:** `M5` merged in PR #7 (`fe83b4b`) and owner-approved `DEC-03` dual-theme update.
 - **Deliverables:**
@@ -142,6 +142,18 @@ To deliver usable internal architecture value quickly without blocking on extern
   - Server-authorized `GET /api/v1/portfolio/overview` and `GET /api/v1/search` (`PortfolioService`), plus validated optional `BuilderZone` presentation containers on diagram drafts/releases.
   - 7-domain idempotent synthetic portfolio seed (`Digital Channels`, `Enterprise AI Agent`, `Payments Switching`, `Core Ledger`, `Enterprise Identity & Access`, `Data Center & DR`, `Jira Data Center`).
 - **Exclusions:** Jira Assets/technical debt & governance records (`M6`), Live Status adapter (`M7`), corporate OIDC/Admin audit UI (`M8`), and Failure Simulation/Presentation Builder (`M9`).
+
+---
+
+### M5C — Professional Graph UX & Reference Site Parity *(Draft for Review)*
+- **Goal:** Replace inconsistent per-view graphs with a unified React Flow visualization engine matching the live reference site's interactive flow animations, dimming filters, read-only published view, slide-over Object Details drawer, multilevel drill-down with full state restoration, Domain-to-Shared-Object Enterprise Map, dedicated Dependency Explorer, streamlined Builder, and expanded 7-domain multilevel synthetic portfolio while preserving all enterprise backend invariants.
+- **Dependencies:** `M5B` merged in PR #8 (`276c828`).
+- **Deliverables:**
+  - `docs/UX_PARITY_MATRIX.md` documenting side-by-side live reference vs. M5B differences, priorities, corrections, and acceptance tests (`PM-01`–`PM-14`).
+  - Unified `frontend/src/graph/` engine (`TopologyCanvas`, `TopologyNode`, `LogicalFlowEdge`, `TopologyZone`, `TopologyToolbar`, `FlowLegend`, `ObjectInspector`, `TopologyIcons`, `DomainMapBoard`, `navigationState`) with SVG `<animateMotion>` moving particles (`2.8s`–`3.3s` cycle), intelligent traffic-flow dimming (preserving edges and layout), local SVG icons, `Find on diagram` centering, `prefers-reduced-motion`, and automatic dense-graph simplification (`>150` edges).
+  - Dedicated read-only Published Architecture View (`/diagram`), fixed `Edit diagram` draft routing (`/builder?diagram=<id>&mode=draft`), dedicated Dependency Explorer (`/dependency-explorer`) with provenance table, Domain-to-Shared-Object Enterprise Map (`GET /api/v1/enterprise-map/domains`), streamlined modal Architecture Builder with 1-drag = 1-Undo/Redo and zone-respecting ELK layout, and full `EN`/`HY`/`RU` localization.
+  - Expanded idempotent 7-domain synthetic portfolio (`M5cExpandedPortfolioSeed`) published via immutable `v2` releases (preserving `v1`), including 4-level Jira Data Center and 3-level Enterprise AI Agent GPU/hardware drill-down.
+- **Exclusions:** Jira Assets/technical debt & governance records (`M6`), Live Status monitoring (`M7`), corporate OIDC/Admin (`M8`), and Failure Simulation/Presentation Builder (`M9`).
 
 ---
 

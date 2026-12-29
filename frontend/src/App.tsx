@@ -83,6 +83,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  const urlParams = useMemo(() => new URLSearchParams(location.search), []);
+  const initialSelectedParam = urlParams.get('selected') ?? '';
+  const initialUserParam = urlParams.get('user') ?? '';
+
   // Load synthetic dev identities once.
   useEffect(() => {
     let active = true;
@@ -92,8 +96,13 @@ export default function App() {
         if (!active) return;
         setIdentities(list);
         if (list.length > 0) {
-          currentIdentity.current = list[0].userId;
-          setActiveUserId(list[0].userId);
+          const matched = initialUserParam ? list.find((i) => i.userId === initialUserParam) : null;
+          const chosen = matched?.userId ?? list[0].userId;
+          currentIdentity.current = chosen;
+          setActiveUserId(chosen);
+          if (initialSelectedParam) {
+            setSelectedId(initialSelectedParam);
+          }
         }
       })
       .catch((err) => {
@@ -105,7 +114,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialUserParam, initialSelectedParam]);
 
   const editableWorkspaces = useMemo(
     () => workspaces.filter((w) => w.callerRole === 'Editor' || w.callerRole === 'Admin'),

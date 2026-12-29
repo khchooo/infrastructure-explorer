@@ -1,0 +1,67 @@
+import { Handle, type Node, type NodeProps, Position } from '@xyflow/react';
+import { memo } from 'react';
+import type { ThemeMode } from '../theme';
+import { getNodeAccentColor } from './flowCategories';
+import { TopologyIcon } from './TopologyIcons';
+
+export interface TopologyNodeData extends Record<string, unknown> {
+  title: string;
+  objectKey: string;
+  objectTypeKey?: string;
+  category: string;
+  modeLabel?: string;
+  isFocused?: boolean;
+  isReusedViaGrant?: boolean;
+  findState?: 'none' | 'match' | 'dimmed';
+  badges?: string[];
+  theme?: ThemeMode;
+}
+
+export type TopologyNodeType = Node<TopologyNodeData, 'topology'>;
+
+export const TopologyNode = memo(function TopologyNode({ data, selected }: NodeProps<TopologyNodeType>) {
+  const theme: ThemeMode = data.theme ?? 'light';
+  const accent = getNodeAccentColor(data.category, theme);
+  const findState = data.findState ?? 'none';
+
+  return (
+    <div
+      className={`ash-topo-node${selected ? ' is-selected' : ''}${data.isFocused ? ' is-focused' : ''}${findState === 'match' ? ' is-find-match' : ''}${findState === 'dimmed' ? ' is-find-dimmed' : ''}`}
+      style={{ borderColor: selected ? undefined : `${accent}88` }}
+      data-object-key={data.objectKey}
+      data-category={data.category}
+    >
+      <Handle type="target" position={Position.Left} className="ash-topo-handle" />
+      <span
+        className="ash-node-icon"
+        style={{ background: `${accent}1A`, color: accent, border: `1px solid ${accent}44` }}
+      >
+        <TopologyIcon
+          category={data.category}
+          objectTypeKey={data.objectTypeKey}
+          objectKey={data.objectKey}
+          size={16}
+        />
+      </span>
+      <span className="ash-node-body">
+        <span className="ash-node-title">{data.title}</span>
+        <span className="ash-node-sub">
+          {data.objectTypeKey ? `${data.objectTypeKey} · ${data.objectKey}` : data.objectKey}
+        </span>
+        <span className="ash-node-foot">
+          {data.modeLabel && <span className="ash-node-mode">{data.modeLabel}</span>}
+          {data.badges && data.badges.length > 0 && (
+            <span className="ash-node-badges">
+              {data.badges.map((badge) => (
+                <span key={badge} className="ash-node-pill">
+                  {badge}
+                </span>
+              ))}
+            </span>
+          )}
+        </span>
+      </span>
+      <Handle type="source" position={Position.Right} className="ash-topo-handle" />
+    </div>
+  );
+});

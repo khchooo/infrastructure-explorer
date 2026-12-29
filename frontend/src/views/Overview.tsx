@@ -197,10 +197,11 @@ export default function Overview() {
                     <small className="muted">
                       {domain.nodeCount} {s.nodesLabel} · {domain.edgeCount} {s.edgesLabel} ·{' '}
                       {domain.zoneCount} {s.zonesLabel}
+                      {domain.rto ? ` · ${s.rtoLabel} ${domain.rto}` : ''}
                     </small>
                     <div className="inline-row">
                       <a
-                        href={`/builder?diagram=${encodeURIComponent(domain.diagramId)}&release=${encodeURIComponent(domain.releaseId)}&user=${encodeURIComponent(user)}`}
+                        href={`/diagram?id=${encodeURIComponent(domain.diagramId)}&release=${encodeURIComponent(domain.releaseId)}&user=${encodeURIComponent(user)}`}
                         className="btn-primary"
                         style={{
                           textDecoration: 'none',
@@ -213,7 +214,7 @@ export default function Overview() {
                       </a>
                       {domain.canEdit && (
                         <a
-                          href={`/builder?diagram=${encodeURIComponent(domain.diagramId)}&user=${encodeURIComponent(user)}`}
+                          href={`/builder?diagram=${encodeURIComponent(domain.diagramId)}&mode=draft&user=${encodeURIComponent(user)}`}
                           style={{
                             textDecoration: 'none',
                             padding: '6px 10px',
