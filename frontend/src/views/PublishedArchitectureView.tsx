@@ -1,7 +1,12 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { catalogApi, portfolioApi, request } from '../api/client';
-import type { BuilderZoneDto, DevIdentitySummary, PortfolioDomainCardDto } from '../api/types';
+import { catalogApi, jiraIntegrationApi, portfolioApi, request } from '../api/client';
+import type {
+  BuilderZoneDto,
+  DevIdentitySummary,
+  JiraOverlayBadgeDto,
+  PortfolioDomainCardDto,
+} from '../api/types';
 import { AppShell } from '../components/AppShell';
 import {
   buildReturnHref,
@@ -177,6 +182,9 @@ function PublishedDiagramWorkspace({
   const [motion, setMotion] = useState(
     () => !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches),
   );
+  const [debtOverlayOn, setDebtOverlayOn] = useState(false);
+  const [debtOverlayStale, setDebtOverlayStale] = useState(false);
+  const [debtBadges, setDebtBadges] = useState<Map<string, JiraOverlayBadgeDto>>(() => new Map());
 
   const canvasRef = useRef<GraphViewportHandle>(null);
   const returnFocusRef = useRef<HTMLDivElement>(null);
@@ -255,19 +263,57 @@ function PublishedDiagramWorkspace({
     };
   }, [diagramId, releaseId, user]);
 
+  // Fetch optional Technical Debt diagram overlay strictly when toggled ON (GOV-TD-003)
+  useEffect(() => {
+    if (!debtOverlayOn || !user || !version?.graph.nodes.length) {
+      setDebtBadges(new Map());
+      setDebtOverlayStale(false);
+      return;
+    }
+    let active = true;
+    const objectIds = version.graph.nodes.map((n) => n.objectId);
+    jiraIntegrationApi
+      .getOverlay(user, objectIds)
+      .then((res) => {
+        if (!active) return;
+        if (!res.enabled) {
+          setDebtBadges(new Map());
+          setDebtOverlayStale(false);
+          return;
+        }
+        setDebtOverlayStale(res.isStale);
+        setDebtBadges(new Map(res.badges.map((b) => [b.objectId, b])));
+      })
+      .catch(() => {
+        if (active) {
+          setDebtBadges(new Map());
+          setDebtOverlayStale(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [debtOverlayOn, user, version]);
+
   const currentDiagram = diagrams.find((d) => d.id === diagramId) ?? null;
 
   const graphNodes = useMemo<GraphNodeInput[]>(
     () =>
-      (version?.graph.nodes ?? []).map((n) => ({
-        id: n.objectId,
-        x: n.x,
-        y: n.y,
-        title: n.title,
-        objectKey: n.key,
-        category: n.category,
-      })),
-    [version],
+      (version?.graph.nodes ?? []).map((n) => {
+        const badge = debtOverlayOn ? debtBadges.get(n.objectId) : undefined;
+        return {
+          id: n.objectId,
+          x: n.x,
+          y: n.y,
+          title: n.title,
+          objectKey: n.key,
+          category: n.category,
+          debtCount: badge?.activeDebtCount,
+          debtSeverity: badge?.highestSeverity,
+          debtStale: badge?.isStale,
+        };
+      }),
+    [version, debtOverlayOn, debtBadges],
   );
 
   const graphEdges = useMemo<GraphEdgeInput[]>(
@@ -396,6 +442,18 @@ function PublishedDiagramWorkspace({
               {s.modeLiveStatus}
             </button>
           </fieldset>
+
+          <button
+            type="button"
+            aria-pressed={debtOverlayOn}
+            className={debtOverlayOn ? 'btn-primary' : undefined}
+            onClick={() => setDebtOverlayOn((prev) => !prev)}
+            data-testid="debt-overlay-toggle"
+          >
+            {debtOverlayOn && debtOverlayStale
+              ? messages.jira.debtOverlayStale
+              : messages.jira.debtOverlayToggle}
+          </button>
 
           {selectedNodeId && !inspectorOpen && (
             <button type="button" onClick={() => setInspectorOpen(true)} data-testid="reopen-inspector-btn">

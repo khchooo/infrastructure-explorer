@@ -13,6 +13,12 @@ builder.Configuration.GetSection("Auth").Bind(authOptions);
 DevAuthStartupGuard.ValidateOrThrow(builder.Environment, authOptions);
 
 builder.Services.AddSingleton(authOptions);
+builder.Services.AddSingleton(sp =>
+{
+    var opts = new JiraIntegrationOptions();
+    sp.GetRequiredService<IConfiguration>().GetSection("Integrations:Jira").Bind(opts);
+    return opts;
+});
 builder.Services.AddScoped<RequestUserAccessor>();
 builder.Services.AddScoped<AuthorizationPolicyService>();
 builder.Services.AddScoped<CatalogService>();
@@ -20,6 +26,8 @@ builder.Services.AddScoped<BuilderService>();
 builder.Services.AddScoped<EnterpriseMapService>();
 builder.Services.AddScoped<ObjectDetailApiService>();
 builder.Services.AddScoped<PortfolioService>();
+builder.Services.AddScoped<IJiraFixtureConnector, SyntheticJiraFixtureConnector>();
+builder.Services.AddScoped<JiraIntegrationService>();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
@@ -59,12 +67,14 @@ if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
 
     if (args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
     {
+        var seedJiraOptions = scope.ServiceProvider.GetRequiredService<JiraIntegrationOptions>();
         await SyntheticSeedData.SeedAsync(db);
         await SyntheticSeedData.SeedEnterpriseAiAgentReferenceAsync(db);
         await SyntheticSeedData.SeedPublishedWalkthroughDiagramsAsync(db);
         await SyntheticSeedData.SeedPortfolioDomainsAsync(db);
         await M5cExpandedPortfolioSeed.SeedAsync(db);
-        Console.WriteLine("Synthetic M2-M5C seed data applied idempotently.");
+        await JiraIntegrationService.SeedBaselineFixturesAsync(db, seedJiraOptions);
+        Console.WriteLine("Synthetic M2-M6 seed data applied idempotently.");
     }
 
     return;
@@ -180,6 +190,75 @@ enterpriseMap.MapGet("/search", async (
     EnterpriseMapService mapService,
     CancellationToken ct) =>
     ToHttpResult(await mapService.SearchAsync(user.CurrentUser!, q, workspaceId, category, limit, ct)));
+
+var jira = v1.MapGroup("/integrations/jira");
+jira.MapGet("/status", async (
+    HttpContext http,
+    RequestUserAccessor user,
+    JiraIntegrationService jiraService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await jiraService.GetStatusAsync(user.CurrentUser!, ct));
+});
+jira.MapGet("/assets", async (
+    string? status,
+    string? search,
+    Guid? objectId,
+    HttpContext http,
+    RequestUserAccessor user,
+    JiraIntegrationService jiraService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await jiraService.ListAssetsAsync(user.CurrentUser!, status, search, objectId, ct));
+});
+jira.MapGet("/tech-debt", async (
+    string? severity,
+    string? status,
+    string? category,
+    string? search,
+    Guid? objectId,
+    bool? includeResolved,
+    HttpContext http,
+    RequestUserAccessor user,
+    JiraIntegrationService jiraService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await jiraService.ListTechDebtAsync(
+        user.CurrentUser!, severity, status, category, search, objectId, includeResolved ?? true, ct));
+});
+jira.MapGet("/objects/{objectId:guid}", async (
+    Guid objectId,
+    HttpContext http,
+    RequestUserAccessor user,
+    JiraIntegrationService jiraService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await jiraService.GetObjectSummaryAsync(user.CurrentUser!, objectId, ct));
+});
+jira.MapGet("/overlay", async (
+    Guid[]? objectIds,
+    HttpContext http,
+    RequestUserAccessor user,
+    JiraIntegrationService jiraService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await jiraService.GetDiagramOverlayAsync(user.CurrentUser!, objectIds, ct));
+});
+jira.MapPost("/sync", async (
+    JiraSyncRequest request,
+    HttpContext http,
+    RequestUserAccessor user,
+    JiraIntegrationService jiraService,
+    CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    return ToHttpResult(await jiraService.RunSyncAsync(user.CurrentUser!, request, ct));
+});
 
 if (app.Environment.IsDevelopment() && authOptions.EnableSyntheticDevAuth)
 {

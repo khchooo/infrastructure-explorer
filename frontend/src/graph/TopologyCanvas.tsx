@@ -43,6 +43,9 @@ export interface GraphNodeInput {
   isFocused?: boolean;
   isReusedViaGrant?: boolean;
   badges?: string[];
+  debtCount?: number;
+  debtSeverity?: string;
+  debtStale?: boolean;
 }
 
 export interface GraphEdgeInput {
@@ -268,13 +271,27 @@ export const TopologyCanvas = forwardRef<GraphViewportHandle, TopologyCanvasProp
         isFocused: n.isFocused,
         isReusedViaGrant: n.isReusedViaGrant,
         badges: n.badges,
+        debtCount: n.debtCount,
+        debtSeverity: n.debtSeverity,
+        debtStale: n.debtStale,
+        debtLabel: messages.jira.debtBadgeShort,
         findState: !hasFind ? 'none' : matchedSet.has(n.id) ? 'match' : 'dimmed',
         theme,
       },
     }));
 
     return [...zoneNodes, ...objectNodes];
-  }, [zones, nodeInputs, findTerm, matchedSet, editable, busy, s.logicalMode, theme]);
+  }, [
+    zones,
+    nodeInputs,
+    findTerm,
+    matchedSet,
+    editable,
+    busy,
+    s.logicalMode,
+    messages.jira.debtBadgeShort,
+    theme,
+  ]);
 
   // Preserve object references for untouched nodes so React.memo skips all 499 untouched nodes on selection!
   const nodesCacheRef = useRef<Node[]>([]);

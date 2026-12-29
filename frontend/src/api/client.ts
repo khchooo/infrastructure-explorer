@@ -11,6 +11,12 @@ import type {
   EnterpriseMapResponseDto,
   EnterpriseMapSearchHitDto,
   GlobalSearchResultDto,
+  JiraAssetsResponseDto,
+  JiraIntegrationStatusDto,
+  JiraObjectSummaryDto,
+  JiraOverlayResponseDto,
+  JiraSyncResultDto,
+  JiraTechDebtResponseDto,
   ObjectTypeDto,
   PortfolioOverviewDto,
   RelationshipDto,
@@ -228,4 +234,71 @@ export const portfolioApi = {
     qs.set('limit', String(limit));
     return request<GlobalSearchResultDto>(`/api/v1/search?${qs.toString()}`, userId);
   },
+};
+
+export const jiraIntegrationApi = {
+  getStatus: (userId: string) =>
+    request<JiraIntegrationStatusDto>('/api/v1/integrations/jira/status', userId),
+
+  listAssets: (userId: string, params?: { status?: string; search?: string; objectId?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    if (params?.objectId) qs.set('objectId', params.objectId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<JiraAssetsResponseDto>(`/api/v1/integrations/jira/assets${suffix}`, userId);
+  },
+
+  listTechDebt: (
+    userId: string,
+    params?: {
+      severity?: string;
+      status?: string;
+      category?: string;
+      search?: string;
+      objectId?: string;
+      includeResolved?: boolean;
+    },
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.severity) qs.set('severity', params.severity);
+    if (params?.status) qs.set('status', params.status);
+    if (params?.category) qs.set('category', params.category);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    if (params?.objectId) qs.set('objectId', params.objectId);
+    if (params?.includeResolved !== undefined) {
+      qs.set('includeResolved', String(params.includeResolved));
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<JiraTechDebtResponseDto>(`/api/v1/integrations/jira/tech-debt${suffix}`, userId);
+  },
+
+  getObjectSummary: (userId: string, objectId: string) =>
+    request<JiraObjectSummaryDto>(`/api/v1/integrations/jira/objects/${objectId}`, userId),
+
+  getOverlay: (userId: string, objectIds?: string[]) => {
+    const qs = new URLSearchParams();
+    for (const id of objectIds ?? []) {
+      qs.append('objectIds', id);
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<JiraOverlayResponseDto>(`/api/v1/integrations/jira/overlay${suffix}`, userId);
+  },
+
+  runSync: (
+    userId: string,
+    body: {
+      target?: 'all' | 'assets' | 'tech_debt';
+      dryRun?: boolean;
+      scenario?: 'baseline' | 'key_rename' | 'outage';
+    },
+  ) =>
+    request<JiraSyncResultDto>('/api/v1/integrations/jira/sync', userId, {
+      method: 'POST',
+      body: JSON.stringify({
+        target: body.target ?? 'all',
+        dryRun: body.dryRun ?? false,
+        scenario: body.scenario ?? 'baseline',
+      }),
+    }),
 };

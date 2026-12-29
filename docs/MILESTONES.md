@@ -145,7 +145,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M5C — Professional Graph UX & Reference Site Parity *(Draft for Review)*
+### M5C — Professional Graph UX & Reference Site Parity *(Completed in PR #9)*
 - **Goal:** Replace inconsistent per-view graphs with a unified React Flow visualization engine matching the live reference site's interactive flow animations, dimming filters, read-only published view, slide-over Object Details drawer, multilevel drill-down with full state restoration, Domain-to-Shared-Object Enterprise Map, dedicated Dependency Explorer, streamlined Builder, and expanded 7-domain multilevel synthetic portfolio while preserving all enterprise backend invariants.
 - **Dependencies:** `M5B` merged in PR #8 (`276c828`).
 - **Deliverables:**
@@ -157,7 +157,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M6 — Read-Only Jira Assets Inventory Import and Technical Debt Links *(Optional Integration — Post-Core)*
+### M6 — Read-Only Jira Assets Inventory Import and Technical Debt Links *(Optional Integration — Draft for Review, Fixture-First)*
 - **Goal:** Add optional, read-only Jira Assets inventory mapping and Jira technical debt issue links, developed and verified first using synthetic fixtures while keeping external records strictly separated from canonical architecture relationships.
 - **Dependencies:** `M2`–`M5` core catalog/detail views; `OQ-07`, `OQ-16`, and `OQ-17` confirmed before connecting any real Jira instance.
 - **Deliverables:**

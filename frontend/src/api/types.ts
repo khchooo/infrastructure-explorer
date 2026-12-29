@@ -482,3 +482,204 @@ export interface GlobalSearchResultDto {
   diagrams: GlobalSearchDiagramHitDto[];
   apis: GlobalSearchApiHitDto[];
 }
+
+export interface JiraSyncRunSummaryDto {
+  id: string;
+  connectorKey: string;
+  instanceId: string;
+  scenarioKey: string;
+  isDryRun: boolean;
+  status: string;
+  recordsSeen: number;
+  recordsUpserted: number;
+  recordsUnmapped: number;
+  recordsConflicted: number;
+  errorSummary: string;
+  startedAtUtc: string;
+  completedAtUtc: string;
+  triggeredBy: string;
+}
+
+export interface JiraConnectorHealthDto {
+  connectorKey: string;
+  enabled: boolean;
+  connectorMode: string;
+  instanceId: string;
+  status: string;
+  isStale: boolean;
+  lastSuccessfulSyncAtUtc: string | null;
+  lastAttemptAtUtc: string | null;
+  lastError: string;
+}
+
+export interface JiraIntegrationStatusDto {
+  enabled: boolean;
+  connectorMode: string;
+  instanceId: string;
+  projectKey: string;
+  issueType: string;
+  readOnly: boolean;
+  canSync: boolean;
+  assetsConnector: JiraConnectorHealthDto;
+  techDebtConnector: JiraConnectorHealthDto;
+  recentRuns: JiraSyncRunSummaryDto[];
+}
+
+export interface JiraAssetMappingDto {
+  id: string;
+  jiraInstanceId: string;
+  externalAssetId: string;
+  externalAssetKey: string;
+  assetType: string;
+  displayName: string;
+  externalOwner: string;
+  externalStatus: string;
+  canonicalObjectId: string | null;
+  canonicalObjectKey: string | null;
+  canonicalObjectTitle: string | null;
+  canonicalOwnerTeam: string | null;
+  mappingStatus: 'Mapped' | 'Unmapped' | 'Conflict' | string;
+  conflictNotes: string;
+  classification: string;
+  sourceUpdatedAtUtc: string;
+  lastSyncedAtUtc: string;
+  isStale: boolean;
+  externalAttributes: Record<string, string>;
+}
+
+export interface JiraAssetsResponseDto {
+  enabled: boolean;
+  health: JiraConnectorHealthDto;
+  mappedCount: number;
+  unmappedCount: number;
+  conflictCount: number;
+  items: JiraAssetMappingDto[];
+}
+
+export interface JiraRemediationTaskDto {
+  issueId: string;
+  issueKey: string;
+  summary: string;
+  status: string;
+  eligible: boolean;
+  classification: string;
+}
+
+export interface JiraLinkedObjectRefDto {
+  objectId: string;
+  objectKey: string;
+  title: string;
+  category: string;
+  workspaceKey: string;
+  primaryDiagramId: string | null;
+  primaryReleaseId: string | null;
+}
+
+export interface JiraTechDebtItemDto {
+  id: string;
+  jiraInstanceId: string;
+  jiraIssueId: string;
+  jiraIssueKey: string;
+  jiraProjectKey: string;
+  issueType: string;
+  summary: string;
+  category: string;
+  severity: 'Critical' | 'High' | 'Medium' | 'Low' | string;
+  lifecycleStatus: string;
+  isActive: boolean;
+  isOverdue: boolean;
+  isDeferredOrAccepted: boolean;
+  businessImpact: string;
+  ownerTeam: string;
+  classification: string;
+  targetDateUtc: string | null;
+  reviewDateUtc: string | null;
+  validationEvidence: string;
+  completedEligibleTasks: number;
+  totalEligibleTasks: number;
+  progressPercent: number | null;
+  remediationTasks: JiraRemediationTaskDto[];
+  principalEstimate: number | null;
+  recurringInterest: number | null;
+  costOfDelay: number | null;
+  costCurrency: string;
+  costPeriod: string;
+  costAssumptions: string;
+  isUnmapped: boolean;
+  sourceCreatedAtUtc: string;
+  sourceUpdatedAtUtc: string;
+  lastSyncedAtUtc: string;
+  isStale: boolean;
+  linkedObjects: JiraLinkedObjectRefDto[];
+}
+
+export interface JiraTechDebtSummaryDto {
+  activeCount: number;
+  criticalCount: number;
+  highCount: number;
+  mediumCount: number;
+  lowCount: number;
+  overdueCount: number;
+  deferredOrAcceptedCount: number;
+  resolvedCount: number;
+  unmappedCount: number;
+  knownPrincipalTotal: number;
+  knownRecurringInterestTotal: number;
+  unknownCostCount: number;
+  costCurrency: string;
+}
+
+export interface JiraTechDebtResponseDto {
+  enabled: boolean;
+  health: JiraConnectorHealthDto;
+  summary: JiraTechDebtSummaryDto;
+  items: JiraTechDebtItemDto[];
+}
+
+export interface JiraObjectSummaryDto {
+  enabled: boolean;
+  isStale: boolean;
+  lastSuccessfulSyncAtUtc: string | null;
+  assets: JiraAssetMappingDto[];
+  techDebtItems: JiraTechDebtItemDto[];
+}
+
+export interface JiraOverlayBadgeDto {
+  objectId: string;
+  activeDebtCount: number;
+  highestSeverity: string;
+  isStale: boolean;
+}
+
+export interface JiraOverlayResponseDto {
+  enabled: boolean;
+  isStale: boolean;
+  lastSuccessfulSyncAtUtc: string | null;
+  badges: JiraOverlayBadgeDto[];
+}
+
+export interface JiraSyncPreviewRowDto {
+  recordKind: string;
+  externalId: string;
+  externalKey: string;
+  displayName: string;
+  action: string;
+  mappingStatus: string;
+  note: string;
+}
+
+export interface JiraSyncResultDto {
+  enabled: boolean;
+  isDryRun: boolean;
+  scenarioKey: string;
+  status: string;
+  message: string;
+  assetsSeen: number;
+  assetsUpserted: number;
+  assetsUnmapped: number;
+  assetsConflicted: number;
+  debtSeen: number;
+  debtUpserted: number;
+  debtUnmapped: number;
+  previewRows: JiraSyncPreviewRowDto[];
+}
