@@ -111,7 +111,9 @@ Open **Disaster simulator** (`/simulator`) or **Presentation builder** (`/presen
 - `scripts/verify-backup-restore.sh` — Isolated synthetic PostgreSQL backup/restore & trigger integrity verification (`AC-037`).
 - `docker-compose.yml`, `docker-compose.prod.example.yml` & `.env.example` — Repeatable local synthetic and reference internal pilot container setup (zero real credentials).
 - `AGENTS.md` & `.agents/skills/` — Antigravity rules, role routing, and 12 reusable specialist skills.
-- `docs/` — Planning, operational, security, and architecture documents:
+- `docs/` — Planning, operational, security, user manuals, and architecture documents:
+  - `docs/user-manual/USER_MANUAL_EN.md` — Complete English User Manual covering every page, logic rule, and live screenshot.
+  - `docs/user-manual/USER_MANUAL_HY.md` — Complete Armenian User Manual (`Հայերեն`) covering every page, logic rule, and Armenian-UI screenshot.
   - `docs/RUNBOOK.md` — M8 operational deployment, OIDC configuration, health checks, and backup/restore runbook.
   - `docs/SECURITY_REVIEW_M8.md` — M8 security review, `AC-021`–`AC-039` traceability, and `.NET`/`npm` dependency & license inventory.
   - `docs/PILOT_UAT_CHECKLIST.md` — Human InfoSec/Architecture/Operations pilot go/no-go checklist.
