@@ -119,6 +119,10 @@ export const enCatalog = {
     discard: 'Discard unsaved changes?',
     firstDiagram: 'Create a diagram or select an available diagram.',
     openDetailedView: 'Open Detailed View',
+    swapDirection: 'Swap direction',
+    noCompatibleRelationships:
+      'No relationship type allows this source → target pair. Try swapping direction.',
+    compatibleTypesHint: 'Compatible for',
   },
   map: {
     skipToMap: 'Skip to enterprise map',

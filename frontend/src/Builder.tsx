@@ -233,6 +233,7 @@ function BuilderWorkspace({
   const [used, setUsed] = useState<Diagram[] | null>(null);
   const [source, setSource] = useState('');
   const [target, setTarget] = useState('');
+  const [connectRelType, setConnectRelType] = useState('');
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [reuseOpen, setReuseOpen] = useState(true);
   const [motion, setMotion] = useState(
@@ -260,6 +261,31 @@ function BuilderWorkspace({
   const editable = canEditDraft && !previewMode;
   const base = `/api/v1/diagrams/${id}`;
   const reloadDiagrams = () => request<Diagram[]>('/api/v1/diagrams', user);
+
+  const objectById = useMemo(() => new Map(objects.map((o) => [o.id, o])), [objects]);
+  const sourceTypeKey = objectById.get(source)?.objectTypeKey ?? '';
+  const targetTypeKey = objectById.get(target)?.objectTypeKey ?? '';
+
+  const compatibleRelationshipTypes = useMemo(() => {
+    if (!sourceTypeKey || !targetTypeKey) return relationshipTypes;
+    const srcLower = sourceTypeKey.toLowerCase();
+    const tgtLower = targetTypeKey.toLowerCase();
+    return relationshipTypes.filter(
+      (rt) =>
+        (rt.allowedSourceTypeKeys ?? []).some((k) => k.toLowerCase() === srcLower) &&
+        (rt.allowedTargetTypeKeys ?? []).some((k) => k.toLowerCase() === tgtLower),
+    );
+  }, [relationshipTypes, sourceTypeKey, targetTypeKey]);
+
+  useEffect(() => {
+    if (compatibleRelationshipTypes.length === 0) {
+      setConnectRelType('');
+      return;
+    }
+    if (!compatibleRelationshipTypes.some((rt) => rt.key === connectRelType)) {
+      setConnectRelType(compatibleRelationshipTypes[0].key);
+    }
+  }, [compatibleRelationshipTypes, connectRelType]);
 
   // Warn on unsaved changes before navigating away
   useEffect(() => {
@@ -1428,32 +1454,93 @@ function BuilderWorkspace({
                 <div className="ash-dialog-grid-2">
                   <label>
                     {t.source}
-                    <select required value={source} onChange={(e) => setSource(e.target.value)}>
+                    <select
+                      required
+                      value={source}
+                      onChange={(e) => {
+                        setError('');
+                        setSource(e.target.value);
+                      }}
+                    >
                       <option value="">{t.source}</option>
-                      {graph.nodes.map((item) => (
-                        <option key={item.objectId} value={item.objectId}>
-                          {item.title}
-                        </option>
-                      ))}
+                      {graph.nodes.map((item) => {
+                        const typeKey = objectById.get(item.objectId)?.objectTypeKey;
+                        return (
+                          <option key={item.objectId} value={item.objectId}>
+                            {typeKey ? `${item.title} (${typeKey})` : item.title}
+                          </option>
+                        );
+                      })}
                     </select>
                   </label>
                   <label>
                     {t.target}
-                    <select required value={target} onChange={(e) => setTarget(e.target.value)}>
+                    <select
+                      required
+                      value={target}
+                      onChange={(e) => {
+                        setError('');
+                        setTarget(e.target.value);
+                      }}
+                    >
                       <option value="">{t.target}</option>
-                      {graph.nodes.map((item) => (
-                        <option key={item.objectId} value={item.objectId}>
-                          {item.title}
-                        </option>
-                      ))}
+                      {graph.nodes.map((item) => {
+                        const typeKey = objectById.get(item.objectId)?.objectTypeKey;
+                        return (
+                          <option key={item.objectId} value={item.objectId}>
+                            {typeKey ? `${item.title} (${typeKey})` : item.title}
+                          </option>
+                        );
+                      })}
                     </select>
                   </label>
                 </div>
+                <div className="inline-row" style={{ justifyContent: 'space-between' }}>
+                  {sourceTypeKey && targetTypeKey ? (
+                    <span className="muted" style={{ fontSize: '0.78rem' }} data-testid="connect-types-hint">
+                      {t.compatibleTypesHint}: <strong>{sourceTypeKey}</strong> →{' '}
+                      <strong>{targetTypeKey}</strong> ({compatibleRelationshipTypes.length})
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  <button
+                    type="button"
+                    disabled={!source || !target}
+                    data-testid="swap-connect-direction-btn"
+                    onClick={() => {
+                      setError('');
+                      setSource(target);
+                      setTarget(source);
+                    }}
+                  >
+                    ⇄ {t.swapDirection}
+                  </button>
+                </div>
+                {source && target && source !== target && compatibleRelationshipTypes.length === 0 && (
+                  <p
+                    className="banner banner-error"
+                    role="status"
+                    style={{ margin: 0 }}
+                    data-testid="no-compatible-rel-hint"
+                  >
+                    {t.noCompatibleRelationships}
+                  </p>
+                )}
                 <div className="ash-dialog-grid-2">
                   <label>
                     {t.relationshipType}
-                    <select name="type">
-                      {relationshipTypes.map((item) => (
+                    <select
+                      name="type"
+                      required
+                      value={connectRelType}
+                      disabled={compatibleRelationshipTypes.length === 0}
+                      onChange={(e) => {
+                        setError('');
+                        setConnectRelType(e.target.value);
+                      }}
+                    >
+                      {compatibleRelationshipTypes.map((item) => (
                         <option key={item.id} value={item.key}>
                           {item.name}
                         </option>
@@ -1478,7 +1565,7 @@ function BuilderWorkspace({
                 <button
                   type="submit"
                   className="btn-primary"
-                  disabled={busy || !source || !target || source === target}
+                  disabled={busy || !source || !target || source === target || !connectRelType}
                   data-testid="submit-connect-btn"
                 >
                   {t.connect}

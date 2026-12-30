@@ -121,6 +121,10 @@ export const hyCatalog: TranslationCatalog = {
     discard: 'Չեղարկե՞լ չպահպանված փոփոխությունները։',
     firstDiagram: 'Ստեղծեք նոր դիագրամ կամ ընտրեք հասանելի դիագրամ։',
     openDetailedView: 'Բացել մանրամասն դիտումը',
+    swapDirection: 'Փոխել ուղղությունը',
+    noCompatibleRelationships:
+      'Այս աղբյուր → նպատակ զույգի համար համատեղելի կապի տիպ չկա։ Փորձեք փոխել ուղղությունը։',
+    compatibleTypesHint: 'Համատեղելի է',
   },
   map: {
     skipToMap: 'Անցնել կազմակերպության քարտեզ',

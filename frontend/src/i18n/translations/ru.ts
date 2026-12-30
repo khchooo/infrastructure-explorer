@@ -121,6 +121,10 @@ export const ruCatalog: TranslationCatalog = {
     discard: 'Отменить несохранённые изменения?',
     firstDiagram: 'Создайте диаграмму или выберите доступную.',
     openDetailedView: 'Открыть детальный просмотр',
+    swapDirection: 'Поменять направление',
+    noCompatibleRelationships:
+      'Для этой пары источник → цель нет допустимого типа связи. Попробуйте поменять направление.',
+    compatibleTypesHint: 'Допустимо для',
   },
   map: {
     skipToMap: 'Перейти к карте предприятия',
