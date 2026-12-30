@@ -24,7 +24,7 @@ import {
 import { useLocale } from '../i18n/locales';
 import { useTheme } from '../theme';
 import { FlowLegend } from './FlowLegend';
-import { normalizeFlowCategory } from './flowCategories';
+import { getNodeAccentColor, normalizeFlowCategory } from './flowCategories';
 import { FlowMarkerDefs, LogicalFlowEdge, type LogicalFlowEdgeData } from './LogicalFlowEdge';
 import { TopologyNode, type TopologyNodeData } from './TopologyNode';
 import { TopologyToolbar } from './TopologyToolbar';
@@ -50,6 +50,9 @@ export interface GraphNodeInput {
   liveStatusLabel?: string;
   liveStatusStale?: boolean;
   liveStatusTooltip?: string;
+  simState?: string;
+  simStateLabel?: string;
+  simTooltip?: string;
 }
 
 export interface GraphEdgeInput {
@@ -255,6 +258,10 @@ export const TopologyCanvas = forwardRef<GraphViewportHandle, TopologyCanvasProp
       id: `zone:${z.id}`,
       type: 'zone',
       position: { x: z.x, y: z.y },
+      width: z.width,
+      height: z.height,
+      initialWidth: z.width,
+      initialHeight: z.height,
       style: { width: z.width, height: z.height, zIndex: -1, pointerEvents: editable ? 'auto' : 'none' },
       draggable: editable && !busy,
       selectable: false,
@@ -265,6 +272,8 @@ export const TopologyCanvas = forwardRef<GraphViewportHandle, TopologyCanvasProp
       id: n.id,
       type: 'topology',
       position: { x: n.x, y: n.y },
+      initialWidth: 214,
+      initialHeight: 82,
       ariaLabel: `${n.title}, ${n.objectKey}`,
       data: {
         title: n.title,
@@ -283,6 +292,9 @@ export const TopologyCanvas = forwardRef<GraphViewportHandle, TopologyCanvasProp
         liveStatusLabel: n.liveStatusLabel,
         liveStatusStale: n.liveStatusStale,
         liveStatusTooltip: n.liveStatusTooltip,
+        simState: n.simState,
+        simStateLabel: n.simStateLabel,
+        simTooltip: n.simTooltip,
         findState: !hasFind ? 'none' : matchedSet.has(n.id) ? 'match' : 'dimmed',
         theme,
       },
@@ -503,7 +515,30 @@ export const TopologyCanvas = forwardRef<GraphViewportHandle, TopologyCanvasProp
         >
           <Background gap={20} size={1.1} />
           <Controls showInteractive={false} />
-          {showMiniMap && <MiniMap pannable zoomable />}
+          {showMiniMap && (
+            <MiniMap
+              pannable
+              zoomable
+              nodeBorderRadius={6}
+              nodeStrokeWidth={2}
+              nodeColor={(node) => {
+                if (node.type === 'zone') {
+                  return theme === 'dark' ? 'rgba(143, 194, 255, 0.14)' : 'rgba(10, 100, 200, 0.10)';
+                }
+                const category = typeof node.data?.category === 'string' ? node.data.category : 'api';
+                return getNodeAccentColor(category, theme);
+              }}
+              nodeStrokeColor={(node) => {
+                if (node.type === 'zone') {
+                  return theme === 'dark' ? '#43546d' : '#94a3b8';
+                }
+                return theme === 'dark' ? '#192a43' : '#ffffff';
+              }}
+              maskColor={theme === 'dark' ? 'rgba(13, 21, 38, 0.56)' : 'rgba(226, 232, 240, 0.52)'}
+              maskStrokeColor={theme === 'dark' ? '#8fc2ff' : '#0a64c8'}
+              maskStrokeWidth={1.5}
+            />
+          )}
         </ReactFlow>
         {inspector}
       </div>

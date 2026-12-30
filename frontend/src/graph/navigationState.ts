@@ -1,4 +1,5 @@
 import type { Viewport } from '@xyflow/react';
+import { safeUuid } from '../utils/safeUuid';
 
 export interface GraphReturnState {
   route: '/diagram' | '/builder' | '/enterprise-map' | '/dependency-explorer' | '/object-detail';
@@ -21,10 +22,7 @@ export interface GraphReturnState {
 const NAV_STATE_PREFIX = 'ie:nav-state:';
 
 export function saveGraphReturnState(state: GraphReturnState): string {
-  const token =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID().slice(0, 12)
-      : String(Date.now());
+  const token = safeUuid().slice(0, 12);
   try {
     sessionStorage.setItem(`${NAV_STATE_PREFIX}${token}`, JSON.stringify(state));
   } catch {

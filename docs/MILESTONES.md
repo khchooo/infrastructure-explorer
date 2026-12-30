@@ -191,7 +191,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M8 — Access Control, Audit, Deployment Readiness, and Pilot Acceptance *(Pilot & Production Gate — Draft for Review)*
+### M8 — Access Control, Audit, Deployment Readiness, and Pilot Acceptance *(Completed in PR #12)*
 - **Goal:** Wire corporate SSO/OIDC, harden server-side authorization and sensitive-data reveal controls, verify immutable audit logging, operational runbooks, backup/restore, and pilot acceptance criteria so the platform is ready for an approved internal bank pilot.
 - **Dependencies:** `M5` complete (for core pilot without integrations) or `M6`–`M7` complete (if optional integrations are included in pilot scope); human approval of `OQ-04` (corporate IdP), `OQ-05` (reveal/step-up policy), `OQ-06` (hosting/sizing/RPO-RTO), `OQ-10` (attachment storage/scanner), `OQ-14` (retention/revocation), and `OQ-20`.
 - **Deliverables:**
@@ -210,7 +210,7 @@ To deliver usable internal architecture value quickly without blocking on extern
 
 ---
 
-### M9 — Isolated Failure Simulation & Presentation Scenarios *(Post-Pilot Core Extension — Proposed `OQ-21`)*
+### M9 — Isolated Failure Simulation & Presentation Scenarios *(Post-Pilot Core Extension — Draft for Review)*
 - **Goal:** Deliver deterministic, isolated failure simulation over explicit `DependencyRule` quorum definitions (`AND`/`OR`/`k-of-n`) and saved presentation scenarios without contacting real infrastructure or altering canonical state.
 - **Dependencies:** `M4` (published cross-diagram identity), `M8` (server-side authorization & hidden-graph policy `OQ-05`), and approval of `OQ-12` (dependency rule ownership and hard-cycle policy).
 - **Deliverables:**

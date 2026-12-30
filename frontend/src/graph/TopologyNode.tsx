@@ -22,6 +22,9 @@ export interface TopologyNodeData extends Record<string, unknown> {
   liveStatusLabel?: string;
   liveStatusStale?: boolean;
   liveStatusTooltip?: string;
+  simState?: string;
+  simStateLabel?: string;
+  simTooltip?: string;
   theme?: ThemeMode;
 }
 
@@ -33,13 +36,20 @@ export const TopologyNode = memo(function TopologyNode({ data, selected }: NodeP
   const findState = data.findState ?? 'none';
   const debtTone = data.debtSeverity ? `ash-sev-${data.debtSeverity.toLowerCase()}` : 'ash-sev-medium';
   const liveTone = data.liveStatus ? `ash-live-${data.liveStatus.toLowerCase()}` : '';
+  const simTone = data.simState ? `ash-sim-${data.simState.toLowerCase()}` : '';
+  const isSimFailed = data.simState === 'DirectlyFailed' || data.simState === 'Unavailable';
+  const isSimDegraded =
+    data.simState === 'RedundancyDegraded' ||
+    data.simState === 'OptionalDegraded' ||
+    data.simState === 'Unknown';
 
   return (
     <div
-      className={`ash-topo-node${selected ? ' is-selected' : ''}${data.isFocused ? ' is-focused' : ''}${findState === 'match' ? ' is-find-match' : ''}${findState === 'dimmed' ? ' is-find-dimmed' : ''}`}
-      style={{ borderColor: selected ? undefined : `${accent}88` }}
+      className={`ash-topo-node${selected ? ' is-selected' : ''}${data.isFocused ? ' is-focused' : ''}${findState === 'match' ? ' is-find-match' : ''}${findState === 'dimmed' ? ' is-find-dimmed' : ''}${isSimFailed ? ' is-sim-failed' : ''}${isSimDegraded ? ' is-sim-degraded' : ''}`}
+      style={{ borderColor: selected || isSimFailed || isSimDegraded ? undefined : `${accent}88` }}
       data-object-key={data.objectKey}
       data-category={data.category}
+      data-sim-state={data.simState ?? undefined}
     >
       <Handle type="target" position={Position.Left} className="ash-topo-handle" />
       <span
@@ -60,6 +70,16 @@ export const TopologyNode = memo(function TopologyNode({ data, selected }: NodeP
         </span>
         <span className="ash-node-foot">
           {data.modeLabel && <span className="ash-node-mode">{data.modeLabel}</span>}
+          {data.simState ? (
+            <span
+              className={`ash-sim-pill ${simTone}`}
+              data-testid={`sim-state-badge-${data.objectKey}`}
+              data-sim-state={data.simState}
+              title={data.simTooltip ?? data.simStateLabel ?? data.simState}
+            >
+              {data.simStateLabel ?? data.simState}
+            </span>
+          ) : null}
           {data.liveStatus ? (
             <span
               className={`ash-live-pill ${liveTone}`}

@@ -62,6 +62,7 @@ builder.Services.AddScoped<JiraIntegrationService>();
 builder.Services.AddScoped<ILiveStatusMonitoringAdapter, SyntheticMonitoringFixtureAdapter>();
 builder.Services.AddScoped<LiveStatusService>();
 builder.Services.AddScoped<AdminAuditSecurityService>();
+builder.Services.AddScoped<SimulationPresentationService>();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is required.");
@@ -111,7 +112,8 @@ if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
         await M5cExpandedPortfolioSeed.SeedAsync(db);
         await JiraIntegrationService.SeedBaselineFixturesAsync(db, seedJiraOptions);
         await LiveStatusService.SeedBaselineMappingsAsync(db, seedLiveOptions);
-        Console.WriteLine("Synthetic M2-M8 seed data applied idempotently.");
+        await SimulationPresentationService.SeedBaselineM9Async(db);
+        Console.WriteLine("Synthetic M2-M9 seed data applied idempotently.");
     }
 
     return;
@@ -452,6 +454,97 @@ v1.MapPost("/exports/architecture", async (
     CancellationToken ct) =>
     ToHttpResult(await adminService.ExportSanitizedArchitectureAsync(
         accessor.CurrentUser!, request, accessor.CorrelationId, ct)));
+
+var rules = v1.MapGroup("/dependency-rules");
+rules.MapGet("/", async (
+    Guid? objectId,
+    RequestUserAccessor accessor,
+    SimulationPresentationService simService,
+    CancellationToken ct) =>
+    ToHttpResult(await simService.ListDependencyRulesAsync(accessor.CurrentUser!, objectId, ct)));
+rules.MapPost("/", async (
+    CreateDependencyRuleRequest request,
+    RequestUserAccessor accessor,
+    SimulationPresentationService simService,
+    CancellationToken ct) =>
+{
+    var res = await simService.CreateDependencyRuleAsync(accessor.CurrentUser!, request, accessor.CorrelationId, ct);
+    return ToHttpResult(res, res.IsSuccess ? $"/api/v1/dependency-rules/{res.Value!.Id}" : null);
+});
+rules.MapDelete("/{ruleId:guid}", async (
+    Guid ruleId,
+    RequestUserAccessor accessor,
+    SimulationPresentationService simService,
+    CancellationToken ct) =>
+    ToHttpResult(await simService.DeleteDependencyRuleAsync(accessor.CurrentUser!, ruleId, accessor.CorrelationId, ct)));
+
+v1.MapPost("/simulations/evaluate", async (
+    EvaluateSimulationRequest? request,
+    RequestUserAccessor accessor,
+    SimulationPresentationService simService,
+    CancellationToken ct) =>
+    ToHttpResult(await simService.EvaluateSimulationAsync(accessor.CurrentUser!, request, ct)));
+
+var scenarios = v1.MapGroup("/scenarios");
+scenarios.MapGet("/", async (
+    RequestUserAccessor accessor,
+    SimulationPresentationService simService,
+    CancellationToken ct) =>
+    ToHttpResult(await simService.ListScenariosAsync(accessor.CurrentUser!, ct)));
+scenarios.MapPost("/", async (
+    CreateSimulationScenarioRequest request,
+    RequestUserAccessor accessor,
+    SimulationPresentationService simService,
+    CancellationToken ct) =>
+{
+    var res = await simService.CreateScenarioAsync(accessor.CurrentUser!, request, accessor.CorrelationId, ct);
+    return ToHttpResult(res, res.IsSuccess ? $"/api/v1/scenarios/{res.Value!.Id}" : null);
+});
+scenarios.MapDelete("/{scenarioId:guid}", async (
+    Guid scenarioId,
+    RequestUserAccessor accessor,
+    SimulationPresentationService simService,
+    CancellationToken ct) =>
+    ToHttpResult(await simService.DeleteScenarioAsync(accessor.CurrentUser!, scenarioId, accessor.CorrelationId, ct)));
+
+var presentations = v1.MapGroup("/presentations");
+presentations.MapGet("/", async (
+    RequestUserAccessor accessor,
+    SimulationPresentationService simService,
+    CancellationToken ct) =>
+    ToHttpResult(await simService.ListPresentationsAsync(accessor.CurrentUser!, ct)));
+presentations.MapPost("/", async (
+    CreatePresentationRequest request,
+    RequestUserAccessor accessor,
+    SimulationPresentationService simService,
+    CancellationToken ct) =>
+{
+    var res = await simService.CreatePresentationAsync(accessor.CurrentUser!, request, accessor.CorrelationId, ct);
+    return ToHttpResult(res, res.IsSuccess ? $"/api/v1/presentations/{res.Value!.Id}" : null);
+});
+presentations.MapPost("/{presentationId:guid}/slides", async (
+    Guid presentationId,
+    AddPresentationSlideRequest request,
+    RequestUserAccessor accessor,
+    SimulationPresentationService simService,
+    CancellationToken ct) =>
+    ToHttpResult(await simService.AddPresentationSlideAsync(accessor.CurrentUser!, presentationId, request, accessor.CorrelationId, ct)));
+presentations.MapGet("/{presentationId:guid}/playback", async (
+    Guid presentationId,
+    RequestUserAccessor accessor,
+    SimulationPresentationService simService,
+    CancellationToken ct) =>
+    ToHttpResult(await simService.GetPresentationPlaybackAsync(accessor.CurrentUser!, presentationId, ct)));
+
+v1.MapGet("/auth/config", (SecurityPolicySettings posture, AuthOptions opts) =>
+    Results.Ok(new
+    {
+        authMode = posture.OidcConfigured && !posture.EnableSyntheticDevAuth ? "OIDC" : "SyntheticDevAuth",
+        syntheticDevAuthEnabled = app.Environment.IsDevelopment() && opts.EnableSyntheticDevAuth,
+        oidcConfigured = posture.OidcConfigured,
+        oidcAuthority = posture.OidcConfigured ? opts.OidcAuthority : null,
+        oidcAudience = posture.OidcConfigured ? opts.OidcAudience : null,
+    }));
 
 if (app.Environment.IsDevelopment() && authOptions.EnableSyntheticDevAuth)
 {

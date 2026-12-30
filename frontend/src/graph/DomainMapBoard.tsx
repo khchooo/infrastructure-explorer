@@ -11,12 +11,12 @@ interface DomainMapBoardProps {
   onExploreDependencies: (objectId: string) => void;
 }
 
-const CARD_HEIGHT = 76;
+const CARD_HEIGHT = 96;
 const CARD_GAP = 14;
 const HEADER_OFFSET = 34;
 const LEFT_X = 16;
-const CARD_WIDTH = 248;
-const RIGHT_X = 416;
+const CARD_WIDTH = 296;
+const RIGHT_X = 496;
 const BOARD_WIDTH = RIGHT_X + CARD_WIDTH + 16;
 
 export function DomainMapBoard({ domainMap, user, onExploreDependencies }: DomainMapBoardProps) {
@@ -171,6 +171,7 @@ export function DomainMapBoard({ domainMap, user, onExploreDependencies }: Domai
                 <button
                   key={d.diagramId}
                   type="button"
+                  title={d.title}
                   className={`ash-board-card${dimmed ? ' is-dimmed' : ''}`}
                   style={{ left: LEFT_X, top, height: CARD_HEIGHT }}
                   aria-pressed={pressed}
@@ -199,6 +200,7 @@ export function DomainMapBoard({ domainMap, user, onExploreDependencies }: Domai
                 <button
                   key={obj.objectId}
                   type="button"
+                  title={obj.title}
                   className={`ash-board-card${dimmed ? ' is-dimmed' : ''}`}
                   style={{
                     left: RIGHT_X,
@@ -214,13 +216,15 @@ export function DomainMapBoard({ domainMap, user, onExploreDependencies }: Domai
                     setSelectedSharedId((prev) => (prev === obj.objectId ? '' : obj.objectId));
                   }}
                 >
-                  <span className="inline-row" style={{ gap: 6 }}>
-                    <TopologyIcon
-                      category={obj.category}
-                      objectTypeKey={obj.objectTypeKey}
-                      objectKey={obj.objectKey}
-                      size={15}
-                    />
+                  <span className="ash-board-card-head">
+                    <span className="ash-board-card-icon">
+                      <TopologyIcon
+                        category={obj.category}
+                        objectTypeKey={obj.objectTypeKey}
+                        objectKey={obj.objectKey}
+                        size={15}
+                      />
+                    </span>
                     <strong>{obj.title}</strong>
                   </span>
                   <small>

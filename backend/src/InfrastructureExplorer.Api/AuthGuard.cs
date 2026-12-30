@@ -520,9 +520,10 @@ public sealed class SyntheticDevAuthMiddleware(
             context.Response.Headers.CacheControl = "no-store";
         }
 
-        // Health and dev-identity discovery endpoints do not require authentication.
+        // Health, auth-config, and dev-identity discovery endpoints do not require authentication.
         if (context.Request.Path.Equals("/health", StringComparison.OrdinalIgnoreCase)
             || context.Request.Path.Equals("/health/ready", StringComparison.OrdinalIgnoreCase)
+            || context.Request.Path.Equals("/api/v1/auth/config", StringComparison.OrdinalIgnoreCase)
             || (env.IsDevelopment() && authOptions.EnableSyntheticDevAuth
                 && context.Request.Path.Equals("/api/v1/dev/identities", StringComparison.OrdinalIgnoreCase)))
         {
