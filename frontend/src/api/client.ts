@@ -4,6 +4,8 @@ import type {
   ApiContractDto,
   ApiErrorPayload,
   AuditLogPageDto,
+  AuthMethodSettingsDto,
+  BuiltInRoleDto,
   CatalogObjectDetail,
   CatalogObjectSummary,
   CompleteSetupPayload,
@@ -23,10 +25,18 @@ import type {
   JiraOverlayResponseDto,
   JiraSyncResultDto,
   JiraTechDebtResponseDto,
+  LdapConfigDto,
+  LdapGroupRoleMappingDto,
+  LdapPreviewGroupDto,
+  LdapPreviewUserDto,
+  LdapSyncRunDto,
+  LdapTestAuthResultDto,
+  LdapTestConnectionResultDto,
   LiveStatusAdapterHealthDto,
   LiveStatusSnapshotResponseDto,
   LocalAuthSessionDto,
   LocalLoginPayload,
+  ManagedUserDto,
   MonitoringCheckMappingDto,
   ObjectLiveStatusDto,
   ObjectTypeDto,
@@ -585,4 +595,93 @@ export const setupApi = {
     request<DemoImportResultDto>('/api/v1/setup/import-demo', userId, {
       method: 'POST',
     }),
+};
+
+export const adminAuthApi = {
+  listRoles: (userId: string) => request<BuiltInRoleDto[]>('/api/v1/admin/roles', userId),
+  listUsers: (userId: string) => request<ManagedUserDto[]>('/api/v1/admin/users', userId),
+  createUser: (
+    userId: string,
+    body: { username: string; displayName: string; email: string; password: string; systemRole: string },
+  ) =>
+    request<ManagedUserDto>('/api/v1/admin/users', userId, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateUser: (
+    userId: string,
+    targetId: string,
+    body: {
+      displayName?: string;
+      email?: string;
+      systemRole?: string;
+      isActive?: boolean;
+      newPassword?: string;
+    },
+  ) =>
+    request<ManagedUserDto>(`/api/v1/admin/users/${targetId}`, userId, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  getAuthSettings: (userId: string) => request<AuthMethodSettingsDto>('/api/v1/admin/auth/settings', userId),
+  updateAuthSettings: (
+    userId: string,
+    body: {
+      localAccountsEnabled: boolean;
+      ldapEnabled: boolean;
+      oidcEnabled: boolean;
+      oidcAuthority: string;
+      oidcAudience: string;
+      oidcRequireHttps: boolean;
+      sessionTtlHours: number;
+    },
+  ) =>
+    request<AuthMethodSettingsDto>('/api/v1/admin/auth/settings', userId, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  getLdapConfig: (userId: string) => request<LdapConfigDto>('/api/v1/admin/auth/ldap', userId),
+  updateLdapConfig: (userId: string, body: Record<string, unknown>) =>
+    request<LdapConfigDto>('/api/v1/admin/auth/ldap', userId, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  testLdapConnection: (userId: string) =>
+    request<LdapTestConnectionResultDto>('/api/v1/admin/auth/ldap/test-connection', userId, {
+      method: 'POST',
+    }),
+  testLdapAuth: (userId: string, username: string, password: string) =>
+    request<LdapTestAuthResultDto>('/api/v1/admin/auth/ldap/test-auth', userId, {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    }),
+  previewLdapUsers: (userId: string, limit = 25) =>
+    request<LdapPreviewUserDto[]>(`/api/v1/admin/auth/ldap/preview-users?limit=${limit}`, userId),
+  previewLdapGroups: (userId: string, limit = 50) =>
+    request<LdapPreviewGroupDto[]>(`/api/v1/admin/auth/ldap/preview-groups?limit=${limit}`, userId),
+  syncLdapUsers: (userId: string) =>
+    request<LdapSyncRunDto>('/api/v1/admin/auth/ldap/sync', userId, { method: 'POST' }),
+  listLdapSyncHistory: (userId: string, limit = 25) =>
+    request<LdapSyncRunDto[]>(`/api/v1/admin/auth/ldap/sync-history?limit=${limit}`, userId),
+  listLdapRoleMappings: (userId: string) =>
+    request<LdapGroupRoleMappingDto[]>('/api/v1/admin/auth/ldap/role-mappings', userId),
+  upsertLdapRoleMapping: (
+    userId: string,
+    body: {
+      groupIdentifier: string;
+      systemRole: string;
+      workspaceKey: string;
+      workspaceRole: string;
+      clearance: string;
+      canRevealSensitive: boolean;
+      canReadAudit: boolean;
+      canExportSensitive: boolean;
+    },
+  ) =>
+    request<LdapGroupRoleMappingDto>('/api/v1/admin/auth/ldap/role-mappings', userId, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteLdapRoleMapping: (userId: string, mappingId: string) =>
+    request<boolean>(`/api/v1/admin/auth/ldap/role-mappings/${mappingId}`, userId, { method: 'DELETE' }),
 };

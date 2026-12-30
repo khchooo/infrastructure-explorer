@@ -56,9 +56,12 @@ builder.Services.AddSingleton(sp =>
     sp.GetRequiredService<IConfiguration>().GetSection("Setup").Bind(opts);
     return opts;
 });
+builder.Services.AddSingleton<SecretProtectionService>();
 builder.Services.AddScoped<RequestUserAccessor>();
 builder.Services.AddScoped<AuthorizationPolicyService>();
 builder.Services.AddScoped<SetupAndLocalAuthService>();
+builder.Services.AddScoped<UserAndAuthAdminService>();
+builder.Services.AddHostedService<LdapSyncHostedService>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<BuilderService>();
 builder.Services.AddScoped<EnterpriseMapService>();
@@ -609,6 +612,7 @@ v1.MapPost("/auth/login", async (
     AuthOptions opts,
     RequestUserAccessor accessor,
     SetupAndLocalAuthService setupSvc,
+    UserAndAuthAdminService userAuthSvc,
     CancellationToken ct) =>
 {
     if (!opts.EnableLocalAccounts)
@@ -618,7 +622,7 @@ v1.MapPost("/auth/login", async (
             statusCode: StatusCodes.Status403Forbidden);
     }
 
-    return ToHttpResult(await setupSvc.LoginAsync(request, accessor.CorrelationId, ct));
+    return ToHttpResult(await setupSvc.LoginAsync(request, accessor.CorrelationId, userAuthSvc, ct));
 });
 
 v1.MapPost("/auth/logout", async (
@@ -634,6 +638,98 @@ v1.MapPost("/auth/logout", async (
     await setupSvc.LogoutAsync(rawToken, accessor.CurrentUser, accessor.CorrelationId, ct);
     return Results.Ok(new { loggedOut = true });
 });
+
+// Stage 3: Centralized User, Role, Auth Method, and Active Directory / LDAP Administration
+var adminAuth = v1.MapGroup("/admin");
+adminAuth.MapGet("/roles", (UserAndAuthAdminService svc) => Results.Ok(svc.GetBuiltInRoles()));
+adminAuth.MapGet("/users", async (RequestUserAccessor accessor, UserAndAuthAdminService svc, CancellationToken ct) =>
+    ToHttpResult(await svc.ListUsersAsync(accessor.CurrentUser!, ct)));
+adminAuth.MapPost("/users", async (
+    CreateManagedUserRequest request,
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+{
+    var res = await svc.CreateLocalUserAsync(accessor.CurrentUser!, request, accessor.CorrelationId, ct);
+    return ToHttpResult(res, res.IsSuccess ? $"/api/v1/admin/users/{res.Value!.Id}" : null);
+});
+adminAuth.MapPatch("/users/{userId:guid}", async (
+    Guid userId,
+    UpdateManagedUserRequest request,
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+    ToHttpResult(await svc.UpdateUserAsync(accessor.CurrentUser!, userId, request, accessor.CorrelationId, ct)));
+
+adminAuth.MapGet("/auth/settings", async (RequestUserAccessor accessor, UserAndAuthAdminService svc, CancellationToken ct) =>
+    ToHttpResult(await svc.GetAuthMethodSettingsAsync(accessor.CurrentUser!, ct)));
+adminAuth.MapPut("/auth/settings", async (
+    UpdateAuthMethodSettingsRequest request,
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+    ToHttpResult(await svc.UpdateAuthMethodSettingsAsync(accessor.CurrentUser!, request, accessor.CorrelationId, ct)));
+
+adminAuth.MapGet("/auth/ldap", async (RequestUserAccessor accessor, UserAndAuthAdminService svc, CancellationToken ct) =>
+    ToHttpResult(await svc.GetLdapConfigAsync(accessor.CurrentUser!, ct)));
+adminAuth.MapPut("/auth/ldap", async (
+    UpdateLdapConfigRequest request,
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+    ToHttpResult(await svc.UpdateLdapConfigAsync(accessor.CurrentUser!, request, accessor.CorrelationId, ct)));
+adminAuth.MapPost("/auth/ldap/test-connection", async (
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+    ToHttpResult(await svc.TestConnectionAsync(accessor.CurrentUser!, accessor.CorrelationId, ct)));
+adminAuth.MapPost("/auth/ldap/test-auth", async (
+    LdapTestAuthRequest request,
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+    ToHttpResult(await svc.TestAuthenticationAsync(accessor.CurrentUser!, request, accessor.CorrelationId, ct)));
+adminAuth.MapGet("/auth/ldap/preview-users", async (
+    int? limit,
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+    ToHttpResult(await svc.PreviewUsersAsync(accessor.CurrentUser!, limit ?? 25, ct)));
+adminAuth.MapGet("/auth/ldap/preview-groups", async (
+    int? limit,
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+    ToHttpResult(await svc.PreviewGroupsAsync(accessor.CurrentUser!, limit ?? 50, ct)));
+adminAuth.MapPost("/auth/ldap/sync", async (
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+    ToHttpResult(await svc.SyncUsersAsync(
+        accessor.CurrentUser!.UserId, "Manual", accessor.CorrelationId, requireAdminCheck: true, accessor.CurrentUser, ct)));
+adminAuth.MapGet("/auth/ldap/sync-history", async (
+    int? limit,
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+    ToHttpResult(await svc.ListSyncRunsAsync(accessor.CurrentUser!, limit ?? 25, ct)));
+adminAuth.MapGet("/auth/ldap/role-mappings", async (
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+    ToHttpResult(await svc.ListGroupRoleMappingsAsync(accessor.CurrentUser!, ct)));
+adminAuth.MapPost("/auth/ldap/role-mappings", async (
+    UpsertLdapGroupRoleMappingRequest request,
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+    ToHttpResult(await svc.UpsertGroupRoleMappingAsync(accessor.CurrentUser!, request, accessor.CorrelationId, ct)));
+adminAuth.MapDelete("/auth/ldap/role-mappings/{mappingId:guid}", async (
+    Guid mappingId,
+    RequestUserAccessor accessor,
+    UserAndAuthAdminService svc,
+    CancellationToken ct) =>
+    ToHttpResult(await svc.DeleteGroupRoleMappingAsync(accessor.CurrentUser!, mappingId, accessor.CorrelationId, ct)));
 
 if (app.Environment.IsDevelopment() && authOptions.EnableSyntheticDevAuth)
 {
