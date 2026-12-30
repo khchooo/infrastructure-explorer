@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
+import { clearAccessToken } from '../api/authSession';
 import type { DevIdentitySummary } from '../api/types';
 import { LocaleSwitcher, useLocale } from '../i18n/locales';
 import { useTheme } from '../theme';
@@ -184,7 +185,13 @@ export function AppShell({
           </div>
 
           <div className="ash-top-right">
-            <span className="ash-badge ash-badge-warn ash-hide-mobile">{s.syntheticData}</span>
+            {identities.some((id) => id.authScheme === 'OIDC') ? (
+              <span className="ash-badge ash-badge-ok ash-hide-mobile" data-testid="oidc-session-badge">
+                OIDC
+              </span>
+            ) : (
+              <span className="ash-badge ash-badge-warn ash-hide-mobile">{s.syntheticData}</span>
+            )}
             <button type="button" data-testid="global-search-trigger" onClick={() => setSearchOpen(true)}>
               {s.searchButton} <span className="ash-kbd">Ctrl K</span>
             </button>
@@ -199,23 +206,38 @@ export function AppShell({
               {theme === 'light' ? '☾' : '☀'}
             </button>
             {extraTopControls}
-            {identities.length > 0 && (
-              <label className="inline-row" style={{ gap: 6 }}>
-                <span className="muted ash-hide-mobile">{tc.identity}</span>
-                <select
-                  aria-label={tc.identity}
-                  data-testid="dev-identity-select"
-                  value={user}
-                  onChange={(e) => onUserChange(e.target.value)}
-                >
-                  {identities.map((id) => (
-                    <option key={id.userId} value={id.userId}>
-                      {id.displayName}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            {identities.length > 0 &&
+              (identities.length === 1 && identities[0].authScheme === 'OIDC' ? (
+                <span className="inline-row" style={{ gap: 6 }} data-testid="oidc-principal-info">
+                  <strong>{identities[0].displayName}</strong>
+                  <button
+                    type="button"
+                    data-testid="oidc-signout-btn"
+                    onClick={() => {
+                      clearAccessToken();
+                      location.reload();
+                    }}
+                  >
+                    Sign out
+                  </button>
+                </span>
+              ) : (
+                <label className="inline-row" style={{ gap: 6 }}>
+                  <span className="muted ash-hide-mobile">{tc.identity}</span>
+                  <select
+                    aria-label={tc.identity}
+                    data-testid="dev-identity-select"
+                    value={user}
+                    onChange={(e) => onUserChange(e.target.value)}
+                  >
+                    {identities.map((id) => (
+                      <option key={id.userId} value={id.userId}>
+                        {id.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
             <button
               type="button"
               data-testid="present-toggle"

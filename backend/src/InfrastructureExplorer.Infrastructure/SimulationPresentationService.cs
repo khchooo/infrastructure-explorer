@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using InfrastructureExplorer.Domain;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -310,19 +311,21 @@ public sealed class SimulationPresentationService(
                 conn, SlideJiraBaselineId, PresentationExecDeckId, 1,
                 "Jira Data Center — Architecture Baseline (v2)",
                 "Walkthrough of published Jira Data Center architecture in default Architecture Mode (logical flows, zero live telemetry assumptions).",
-                DiaJiraDcId, RelJiraV2Id, null, ObjGwEngProxyId, ct);
+                DiaJiraDcId, RelJiraV2Id, null, ObjGwEngProxyId, null, ct);
 
+            var seededRules = await ReadActiveRulesOnConnectionAsync(conn, ct);
+            var seededRulesJson = JsonSerializer.Serialize(seededRules);
             await UpsertSeedSlideAsync(
                 conn, SlideJiraFailoverId, PresentationExecDeckId, 2,
                 "Jira Node 01 Failover — Quorum Resilience",
                 "Isolated hypothetical simulation showing Jira Node 01 failed while Node 02 satisfies the 1-of-2 quorum (Redundancy Degraded).",
-                DiaJiraDcId, RelJiraV2Id, ScenarioJiraNode01Id, ObjJiraNode01Id, ct);
+                DiaJiraDcId, RelJiraV2Id, ScenarioJiraNode01Id, ObjJiraNode01Id, seededRulesJson, ct);
 
             await UpsertSeedSlideAsync(
                 conn, SlideAiAgentPinnedId, PresentationExecDeckId, 3,
                 "Enterprise AI Agent — Pinned Release (v2)",
                 "Synthetic Enterprise AI Agent reference topology pinned to immutable release v2.",
-                DiaAiAgentId, RelAiAgentV2Id, null, SyntheticSeedData.ObjAppAiAgentId, ct);
+                DiaAiAgentId, RelAiAgentV2Id, null, SyntheticSeedData.ObjAppAiAgentId, null, ct);
         }
         finally
         {
@@ -472,8 +475,17 @@ public sealed class SimulationPresentationService(
             providerDtos.Add(new DependencyRuleProviderRefDto(pObj.Id, pObj.ObjectKey, pObj.Title, pObj.ObjectType.Category));
         }
 
-        // AC-019: Hard dependency rules must be strictly acyclic
-        var existingRules = await ReadActiveRulesAsync(ct);
+        // AC-019: Serialize hard-dependency cycle validation under a PostgreSQL transaction-scoped advisory lock
+        // so concurrent rule creations cannot race past cycle detection.
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        var conn = (NpgsqlConnection)db.Database.GetDbConnection();
+        await using (var lockCmd = conn.CreateCommand())
+        {
+            lockCmd.CommandText = "SELECT pg_advisory_xact_lock(9090019)";
+            await lockCmd.ExecuteNonQueryAsync(ct);
+        }
+
+        var existingRules = await ReadActiveRulesOnConnectionAsync(conn, ct);
         var candidateId = Guid.NewGuid();
         var allHardCandidateInputs = existingRules
             .Select(r => new DependencyRuleInput(r.Id, r.DependentObjectId, r.GroupName, r.IsOptional, r.QuorumMode, r.QuorumK, r.ProviderObjectIds))
@@ -482,14 +494,13 @@ public sealed class SimulationPresentationService(
 
         if (!request.IsOptional && DeterministicSimulationEngine.HasHardDependencyCycle(allHardCandidateInputs))
         {
+            await tx.RollbackAsync(ct);
             return ServiceResult<DependencyRuleDto>.Fail(
                 422,
                 "DEPENDENCY_RULE_CYCLE",
                 "Cyclic hard dependency rules are rejected (AC-019). Ordinary communication relationships may contain cycles, but hard dependency rules must remain acyclic.");
         }
 
-        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        var conn = (NpgsqlConnection)db.Database.GetDbConnection();
         await using (var cmd = conn.CreateCommand())
         {
             cmd.CommandText = """
@@ -595,9 +606,16 @@ public sealed class SimulationPresentationService(
         return ServiceResult<bool>.Ok(true);
     }
 
-    public async Task<ServiceResult<SimulationEvaluationResponseDto>> EvaluateSimulationAsync(
+    public Task<ServiceResult<SimulationEvaluationResponseDto>> EvaluateSimulationAsync(
         UserContext user,
         EvaluateSimulationRequest? request,
+        CancellationToken ct) =>
+        EvaluateSimulationInternalAsync(user, request, pinnedRulesOverride: null, ct);
+
+    private async Task<ServiceResult<SimulationEvaluationResponseDto>> EvaluateSimulationInternalAsync(
+        UserContext user,
+        EvaluateSimulationRequest? request,
+        IReadOnlyList<RawRuleRow>? pinnedRulesOverride,
         CancellationToken ct)
     {
         var req = request ?? new EvaluateSimulationRequest();
@@ -627,7 +645,7 @@ public sealed class SimulationPresentationService(
         var unknownSet = (req.UnknownObjectIds ?? []).Where(id => authorizedObjects.ContainsKey(id) && !failedSet.Contains(id)).ToHashSet();
 
         // Load rules scoped to caller's authorized objects; unauthorized providers become hidden Unknowns (never disclosed!)
-        var rawRules = await ReadActiveRulesAsync(ct);
+        var rawRules = pinnedRulesOverride ?? await ReadActiveRulesAsync(ct);
         var engineRules = new List<DependencyRuleInput>();
         foreach (var r in rawRules)
         {
@@ -637,7 +655,7 @@ public sealed class SimulationPresentationService(
             }
 
             var visibleProviders = new List<Guid>();
-            var hasUnauthorizedProviders = false;
+            var hiddenProviderCount = 0;
             foreach (var pid in r.ProviderObjectIds)
             {
                 if (authorizedObjects.ContainsKey(pid))
@@ -646,7 +664,7 @@ public sealed class SimulationPresentationService(
                 }
                 else
                 {
-                    hasUnauthorizedProviders = true;
+                    hiddenProviderCount++;
                 }
             }
 
@@ -658,7 +676,8 @@ public sealed class SimulationPresentationService(
                 r.QuorumMode,
                 r.QuorumK,
                 visibleProviders,
-                hasUnauthorizedProviders));
+                HasUnauthorizedProviders: hiddenProviderCount > 0,
+                HiddenProviderCount: hiddenProviderCount));
         }
 
         var evalScopeIds = authorizedObjects.Values
@@ -729,6 +748,7 @@ public sealed class SimulationPresentationService(
 
         var now = DateTime.UtcNow;
         var authorizedObjects = await LoadAuthorizedObjectsAsync(user, now, ct);
+        var authorizedDiagramIds = (await builderService.ListAsync(user, ct)).Select(d => d.Id).ToHashSet();
         var list = new List<SimulationScenarioDto>();
 
         var conn = (NpgsqlConnection)db.Database.GetDbConnection();
@@ -756,20 +776,34 @@ public sealed class SimulationPresentationService(
             while (await reader.ReadAsync(ct))
             {
                 var wsId = reader.GetGuid(1);
-                var failedIds = ((Guid[])reader.GetValue(9)).Where(authorizedObjects.ContainsKey).ToList();
-                var unknownIds = ((Guid[])reader.GetValue(10)).Where(authorizedObjects.ContainsKey).ToList();
+                Guid? diagId = reader.IsDBNull(5) ? null : reader.GetGuid(5);
+                if (diagId is Guid dId && !authorizedDiagramIds.Contains(dId))
+                {
+                    // Never disclose scenarios scoped to diagrams the caller cannot access (AC-024)
+                    continue;
+                }
+
+                var rawFailed = (Guid[])reader.GetValue(9);
+                var rawUnknown = (Guid[])reader.GetValue(10);
+                if (rawFailed.Any(id => !authorizedObjects.ContainsKey(id))
+                    || rawUnknown.Any(id => !authorizedObjects.ContainsKey(id)))
+                {
+                    // Never expose scenario metadata (name/description/notes) that targets restricted/unauthorized objects
+                    continue;
+                }
+
                 list.Add(new SimulationScenarioDto(
                     reader.GetGuid(0),
                     wsId,
                     reader.GetString(2),
                     reader.GetString(3),
                     reader.GetString(4),
-                    reader.IsDBNull(5) ? null : reader.GetGuid(5),
+                    diagId,
                     reader.IsDBNull(6) ? null : reader.GetString(6),
                     reader.IsDBNull(7) ? null : reader.GetGuid(7),
                     reader.IsDBNull(8) ? null : reader.GetInt32(8),
-                    failedIds,
-                    unknownIds,
+                    rawFailed,
+                    rawUnknown,
                     reader.GetString(11),
                     reader.GetString(12),
                     reader.GetDateTime(13),
@@ -932,6 +966,11 @@ public sealed class SimulationPresentationService(
             return ServiceResult<IReadOnlyList<PresentationDeckDto>>.Ok([]);
         }
 
+        var now = DateTime.UtcNow;
+        var authorizedObjects = await LoadAuthorizedObjectsAsync(user, now, ct);
+        var authorizedDiagramIds = (await builderService.ListAsync(user, ct)).Select(d => d.Id).ToHashSet();
+        var authorizedScenarioMap = (await ListScenariosAsync(user, ct)).Value?.ToDictionary(s => s.Id) ?? [];
+
         var decks = new List<(Guid Id, Guid WsId, string WsKey, string Title, string Desc, bool IsPub, string CreatedBy, DateTime Updated)>();
         var slidesByDeck = new Dictionary<Guid, List<PresentationSlideDto>>();
 
@@ -954,9 +993,16 @@ public sealed class SimulationPresentationService(
                 await using var reader = await cmd.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {
+                    var wsId = reader.GetGuid(1);
+                    var isPub = reader.GetBoolean(5);
+                    if (!isPub && !user.HasWorkspaceAccess(wsId, WorkspaceRole.Editor))
+                    {
+                        // Never expose unpublished draft presentation metadata to non-editors (AC-024)
+                        continue;
+                    }
                     decks.Add((
-                        reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2),
-                        reader.GetString(3), reader.GetString(4), reader.GetBoolean(5),
+                        reader.GetGuid(0), wsId, reader.GetString(2),
+                        reader.GetString(3), reader.GetString(4), isPub,
                         reader.GetString(6), reader.GetDateTime(7)));
                 }
             }
@@ -969,11 +1015,10 @@ public sealed class SimulationPresentationService(
                     SELECT s.id, s.presentation_id, s.slide_order, s.title, s.speaker_notes,
                            s.diagram_id, d.title, d.workspace_id,
                            s.pinned_release_id, r.version, r.published_at,
-                           s.scenario_id, sc.name, s.highlight_object_id
+                           s.scenario_id, s.highlight_object_id
                     FROM presentation_slides s
                     INNER JOIN builder_diagrams d ON d.id = s.diagram_id
                     INNER JOIN builder_releases r ON r.id = s.pinned_release_id
-                    LEFT JOIN simulation_scenarios sc ON sc.id = s.scenario_id
                     WHERE s.presentation_id = ANY(@decks)
                     ORDER BY s.presentation_id, s.slide_order
                     """;
@@ -981,11 +1026,27 @@ public sealed class SimulationPresentationService(
                 await using var reader = await slideCmd.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {
+                    var diagId = reader.GetGuid(5);
                     var diagWsId = reader.GetGuid(7);
-                    if (!user.HasWorkspaceAccess(diagWsId))
+                    if (!user.HasWorkspaceAccess(diagWsId) || !authorizedDiagramIds.Contains(diagId))
                     {
                         continue;
                     }
+
+                    Guid? rawScenarioId = reader.IsDBNull(11) ? null : reader.GetGuid(11);
+                    Guid? safeScenarioId = null;
+                    string? safeScenarioName = null;
+                    if (rawScenarioId is Guid scId && authorizedScenarioMap.TryGetValue(scId, out var sc))
+                    {
+                        safeScenarioId = sc.Id;
+                        safeScenarioName = sc.Name;
+                    }
+
+                    Guid? rawHighlightId = reader.IsDBNull(12) ? null : reader.GetGuid(12);
+                    Guid? safeHighlightId = rawHighlightId is Guid hlId && authorizedObjects.ContainsKey(hlId)
+                        ? hlId
+                        : null;
+
                     var deckId = reader.GetGuid(1);
                     if (!slidesByDeck.TryGetValue(deckId, out var list))
                     {
@@ -997,14 +1058,14 @@ public sealed class SimulationPresentationService(
                         reader.GetInt32(2),
                         reader.GetString(3),
                         reader.GetString(4),
-                        reader.GetGuid(5),
+                        diagId,
                         reader.GetString(6),
                         reader.GetGuid(8),
                         reader.GetInt32(9),
                         reader.GetDateTime(10),
-                        reader.IsDBNull(11) ? null : reader.GetGuid(11),
-                        reader.IsDBNull(12) ? null : reader.GetString(12),
-                        reader.IsDBNull(13) ? null : reader.GetGuid(13)));
+                        safeScenarioId,
+                        safeScenarioName,
+                        safeHighlightId));
                 }
             }
         }
@@ -1124,7 +1185,22 @@ public sealed class SimulationPresentationService(
             return ServiceResult<PresentationSlideDto>.Fail(422, "PINNED_RELEASE_INVALID", "Slides must pin an authorized immutable published release.");
         }
 
+        var now = DateTime.UtcNow;
+        if (request.HighlightObjectId is Guid hlId)
+        {
+            var authorizedObjects = await LoadAuthorizedObjectsAsync(user, now, ct);
+            var inRelease = release.Graph.Nodes.Any(n => n.ObjectId == hlId);
+            if (!authorizedObjects.ContainsKey(hlId) || !inRelease)
+            {
+                return ServiceResult<PresentationSlideDto>.Fail(
+                    422,
+                    "INVALID_HIGHLIGHT_OBJECT",
+                    "Highlight object must exist, be authorized, and belong to the pinned diagram release.");
+            }
+        }
+
         string? scenarioName = null;
+        string? pinnedRulesJson = null;
         if (request.ScenarioId is Guid scId)
         {
             var scenarios = await ListScenariosAsync(user, ct);
@@ -1134,18 +1210,20 @@ public sealed class SimulationPresentationService(
                 return ServiceResult<PresentationSlideDto>.Fail(422, "SCENARIO_NOT_FOUND", "Referenced simulation scenario is unavailable.");
             }
             scenarioName = sc.Name;
+            // Pin active dependency rules at slide creation time so subsequent rule edits cannot mutate saved presentation results
+            var activeRulesSnapshot = await ReadActiveRulesAsync(ct);
+            pinnedRulesJson = JsonSerializer.Serialize(activeRulesSnapshot);
         }
 
         var nextOrder = deck.Slides.Count == 0 ? 1 : deck.Slides.Max(s => s.SlideOrder) + 1;
         var slideId = Guid.NewGuid();
-        var now = DateTime.UtcNow;
 
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO presentation_slides
-                (id, presentation_id, slide_order, title, speaker_notes, diagram_id, pinned_release_id, scenario_id, highlight_object_id, created_at_utc)
+                (id, presentation_id, slide_order, title, speaker_notes, diagram_id, pinned_release_id, scenario_id, highlight_object_id, pinned_rules_snapshot_json, created_at_utc)
             VALUES
-                ({slideId}, {presentationId}, {nextOrder}, {title}, {notes}, {request.DiagramId}, {release.ReleaseId.Value}, {request.ScenarioId}, {request.HighlightObjectId}, {now})
+                ({slideId}, {presentationId}, {nextOrder}, {title}, {notes}, {request.DiagramId}, {release.ReleaseId.Value}, {request.ScenarioId}, {request.HighlightObjectId}, {pinnedRulesJson}::jsonb, {now})
             """, ct);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE presentations SET updated_at_utc = {now} WHERE id = {presentationId}", ct);
@@ -1186,6 +1264,7 @@ public sealed class SimulationPresentationService(
         }
 
         var scenarios = (await ListScenariosAsync(user, ct)).Value?.ToDictionary(s => s.Id) ?? [];
+        var pinnedSnapshotsBySlide = await ReadSlidePinnedRulesAsync(deck.Id, ct);
         var playbackSlides = new List<PresentationSlidePlaybackDto>();
 
         foreach (var slide in deck.Slides)
@@ -1200,13 +1279,15 @@ public sealed class SimulationPresentationService(
             SimulationEvaluationResponseDto? simOverlay = null;
             if (slide.ScenarioId is Guid scId && scenarios.TryGetValue(scId, out var sc))
             {
-                var eval = await EvaluateSimulationAsync(
+                pinnedSnapshotsBySlide.TryGetValue(slide.Id, out var pinnedRules);
+                var eval = await EvaluateSimulationInternalAsync(
                     user,
                     new EvaluateSimulationRequest(
                         FailedObjectIds: sc.FailedObjectIds,
                         UnknownObjectIds: sc.UnknownObjectIds,
                         DiagramId: slide.DiagramId,
                         ReleaseId: slide.PinnedReleaseId),
+                    pinnedRulesOverride: pinnedRules,
                     ct);
                 if (eval.IsSuccess)
                 {
@@ -1245,9 +1326,11 @@ public sealed class SimulationPresentationService(
         string CreatedBy,
         DateTime UpdatedAtUtc);
 
-    private async Task<List<RawRuleRow>> ReadActiveRulesAsync(CancellationToken ct)
+    private async Task<Dictionary<Guid, IReadOnlyList<RawRuleRow>>> ReadSlidePinnedRulesAsync(
+        Guid presentationId,
+        CancellationToken ct)
     {
-        var list = new List<RawRuleRow>();
+        var map = new Dictionary<Guid, IReadOnlyList<RawRuleRow>>();
         var conn = (NpgsqlConnection)db.Database.GetDbConnection();
         var shouldClose = conn.State != ConnectionState.Open;
         if (shouldClose) await conn.OpenAsync(ct);
@@ -1256,32 +1339,21 @@ public sealed class SimulationPresentationService(
         {
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = """
-                SELECT id, workspace_id, dependent_object_id, group_name, is_optional,
-                       quorum_mode, quorum_k, provider_object_ids, description, owner_team,
-                       version, created_by, updated_at_utc
-                FROM dependency_rules
-                WHERE is_active = true
-                ORDER BY group_name, id
+                SELECT id, pinned_rules_snapshot_json::text
+                FROM presentation_slides
+                WHERE presentation_id = @deck AND pinned_rules_snapshot_json IS NOT NULL
                 """;
+            cmd.Parameters.AddWithValue("deck", presentationId);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
             {
-                var modeStr = reader.GetString(5);
-                var mode = Enum.TryParse<QuorumMode>(modeStr, true, out var parsed) ? parsed : QuorumMode.ALL;
-                list.Add(new RawRuleRow(
-                    reader.GetGuid(0),
-                    reader.GetGuid(1),
-                    reader.GetGuid(2),
-                    reader.GetString(3),
-                    reader.GetBoolean(4),
-                    mode,
-                    reader.GetInt32(6),
-                    (Guid[])reader.GetValue(7),
-                    reader.GetString(8),
-                    reader.GetString(9),
-                    reader.GetInt32(10),
-                    reader.GetString(11),
-                    reader.GetDateTime(12)));
+                var slideId = reader.GetGuid(0);
+                var json = reader.GetString(1);
+                var parsed = JsonSerializer.Deserialize<List<RawRuleRow>>(json);
+                if (parsed is not null)
+                {
+                    map[slideId] = parsed;
+                }
             }
         }
         finally
@@ -1289,6 +1361,59 @@ public sealed class SimulationPresentationService(
             if (shouldClose) await conn.CloseAsync();
         }
 
+        return map;
+    }
+
+    private async Task<List<RawRuleRow>> ReadActiveRulesAsync(CancellationToken ct)
+    {
+        var conn = (NpgsqlConnection)db.Database.GetDbConnection();
+        var shouldClose = conn.State != ConnectionState.Open;
+        if (shouldClose) await conn.OpenAsync(ct);
+
+        try
+        {
+            return await ReadActiveRulesOnConnectionAsync(conn, ct);
+        }
+        finally
+        {
+            if (shouldClose) await conn.CloseAsync();
+        }
+    }
+
+    private static async Task<List<RawRuleRow>> ReadActiveRulesOnConnectionAsync(
+        NpgsqlConnection conn,
+        CancellationToken ct)
+    {
+        var list = new List<RawRuleRow>();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT id, workspace_id, dependent_object_id, group_name, is_optional,
+                   quorum_mode, quorum_k, provider_object_ids, description, owner_team,
+                   version, created_by, updated_at_utc
+            FROM dependency_rules
+            WHERE is_active = true
+            ORDER BY group_name, id
+            """;
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            var modeStr = reader.GetString(5);
+            var mode = Enum.TryParse<QuorumMode>(modeStr, true, out var parsed) ? parsed : QuorumMode.ALL;
+            list.Add(new RawRuleRow(
+                reader.GetGuid(0),
+                reader.GetGuid(1),
+                reader.GetGuid(2),
+                reader.GetString(3),
+                reader.GetBoolean(4),
+                mode,
+                reader.GetInt32(6),
+                (Guid[])reader.GetValue(7),
+                reader.GetString(8),
+                reader.GetString(9),
+                reader.GetInt32(10),
+                reader.GetString(11),
+                reader.GetDateTime(12)));
+        }
         return list;
     }
 
@@ -1367,15 +1492,17 @@ public sealed class SimulationPresentationService(
         Guid releaseId,
         Guid? scenarioId,
         Guid? highlightId,
+        string? pinnedRulesJson,
         CancellationToken ct)
     {
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             INSERT INTO presentation_slides
-                (id, presentation_id, slide_order, title, speaker_notes, diagram_id, pinned_release_id, scenario_id, highlight_object_id)
+                (id, presentation_id, slide_order, title, speaker_notes, diagram_id, pinned_release_id, scenario_id, highlight_object_id, pinned_rules_snapshot_json)
             VALUES
-                (@id, @deck, @ord, @title, @notes, @diag, @rel, @scen, @hl)
-            ON CONFLICT (id) DO NOTHING
+                (@id, @deck, @ord, @title, @notes, @diag, @rel, @scen, @hl, CAST(@rules AS jsonb))
+            ON CONFLICT (id) DO UPDATE
+            SET pinned_rules_snapshot_json = COALESCE(presentation_slides.pinned_rules_snapshot_json, EXCLUDED.pinned_rules_snapshot_json)
             """;
         cmd.Parameters.AddWithValue("id", id);
         cmd.Parameters.AddWithValue("deck", presentationId);
@@ -1386,6 +1513,7 @@ public sealed class SimulationPresentationService(
         cmd.Parameters.AddWithValue("rel", releaseId);
         cmd.Parameters.AddWithValue("scen", (object?)scenarioId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("hl", (object?)highlightId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("rules", (object?)pinnedRulesJson ?? DBNull.Value);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 }

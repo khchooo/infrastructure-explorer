@@ -235,4 +235,131 @@ public sealed class M9SimulationPresentationTests(ExplorerApiFactory factory)
         Assert.NotNull(created);
         Assert.Equal(HttpStatusCode.OK, (await editorCore.DeleteAsync($"/api/v1/scenarios/{created.Id}")).StatusCode);
     }
+
+    [Fact]
+    public async Task M9_Stabilization_RegressionSuite_Covers_All_Six_Defects()
+    {
+        await ResetAndSeedM9Async();
+        using var admin = factory.CreateClientAs("admin-sec");
+        using var editorCore = factory.CreateClientAs("editor-core");
+        using var viewer = factory.CreateClientAs("viewer-core");
+        using var anon = factory.CreateClient();
+
+        // 1. Hidden-provider quorum accuracy (ALL / ANY / K_OF_N with hidden providers)
+        var depObj = Guid.NewGuid();
+        var vis1 = Guid.NewGuid();
+        var vis2 = Guid.NewGuid();
+        var allWithHidden = new List<DependencyRuleInput>
+        {
+            new(Guid.NewGuid(), depObj, "ALL with 1 visible + 1 hidden", false, QuorumMode.ALL, 2, [vis1], true, 1),
+        };
+        var allRes = DeterministicSimulationEngine.Evaluate([depObj, vis1], allWithHidden, new HashSet<Guid>(), new HashSet<Guid>());
+        Assert.Equal(SimulatedObjectState.Unknown, allRes[depObj].State);
+
+        var anyWithHidden = new List<DependencyRuleInput>
+        {
+            new(Guid.NewGuid(), depObj, "ANY with 1 visible + 1 hidden", false, QuorumMode.ANY, 1, [vis1], true, 1),
+        };
+        var anyAvail = DeterministicSimulationEngine.Evaluate([depObj, vis1], anyWithHidden, new HashSet<Guid>(), new HashSet<Guid>());
+        Assert.Equal(SimulatedObjectState.RedundancyDegraded, anyAvail[depObj].State);
+        var anyVisFailed = DeterministicSimulationEngine.Evaluate([depObj, vis1], anyWithHidden, new HashSet<Guid> { vis1 }, new HashSet<Guid>());
+        Assert.Equal(SimulatedObjectState.Unknown, anyVisFailed[depObj].State);
+
+        var kOfNWithHidden = new List<DependencyRuleInput>
+        {
+            new(Guid.NewGuid(), depObj, "2-of-3 with 2 visible + 1 hidden", false, QuorumMode.K_OF_N, 2, [vis1, vis2], true, 1),
+        };
+        var kUnavail = DeterministicSimulationEngine.Evaluate([depObj, vis1, vis2], kOfNWithHidden, new HashSet<Guid> { vis1, vis2 }, new HashSet<Guid>());
+        Assert.Equal(SimulatedObjectState.Unavailable, kUnavail[depObj].State);
+
+        // 2. Concurrent hard-dependency rule creation cannot bypass cycle detection (AC-019)
+        var t1 = editorCore.PostAsJsonAsync("/api/v1/dependency-rules", new CreateDependencyRuleRequest(
+            DependentObjectId: ObjDbBackupVaultId,
+            GroupName: "Concurrent Cycle A->B",
+            IsOptional: false,
+            QuorumMode: "ALL",
+            QuorumK: 1,
+            ProviderObjectIds: [ObjSvcTelemetryHubId],
+            Description: "Race test 1",
+            OwnerTeam: "QA"));
+        var t2 = admin.PostAsJsonAsync("/api/v1/dependency-rules", new CreateDependencyRuleRequest(
+            DependentObjectId: ObjSvcTelemetryHubId,
+            GroupName: "Concurrent Cycle B->A",
+            IsOptional: false,
+            QuorumMode: "ALL",
+            QuorumK: 1,
+            ProviderObjectIds: [ObjDbBackupVaultId],
+            Description: "Race test 2",
+            OwnerTeam: "QA"));
+        var responses = await Task.WhenAll(t1, t2);
+        var statuses = responses.Select(r => r.StatusCode).ToList();
+        Assert.Contains(HttpStatusCode.Created, statuses);
+        Assert.Contains(HttpStatusCode.UnprocessableEntity, statuses);
+
+        // 3. Unauthorized scenario & unpublished presentation metadata hidden from lower-clearance viewers
+        var secretScenarioResp = await admin.PostAsJsonAsync("/api/v1/scenarios", new CreateSimulationScenarioRequest(
+            SyntheticSeedData.WsCoreId,
+            "SECRET_LEDGER_FAILOVER_SCENARIO",
+            "Targets restricted ledger DB",
+            null,
+            null,
+            [SyntheticSeedData.ObjDbLedgerCoreId],
+            [],
+            "Restricted notes"));
+        Assert.Equal(HttpStatusCode.Created, secretScenarioResp.StatusCode);
+
+        var viewerScenariosRaw = await (await viewer.GetAsync("/api/v1/scenarios")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("SECRET_LEDGER_FAILOVER_SCENARIO", viewerScenariosRaw, StringComparison.Ordinal);
+
+        var draftDeckResp = await editorCore.PostAsJsonAsync("/api/v1/presentations", new CreatePresentationRequest(
+            SyntheticSeedData.WsCoreId,
+            "UNPUBLISHED_DRAFT_DECK_TITLE",
+            "Private draft deck",
+            IsPublished: false));
+        Assert.Equal(HttpStatusCode.Created, draftDeckResp.StatusCode);
+        var draftDeck = await draftDeckResp.Content.ReadFromJsonAsync<PresentationDeckDto>(JsonOpts);
+        Assert.NotNull(draftDeck);
+
+        var viewerDecksRaw = await (await viewer.GetAsync("/api/v1/presentations")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("UNPUBLISHED_DRAFT_DECK_TITLE", viewerDecksRaw, StringComparison.Ordinal);
+        var editorDecksRaw = await (await editorCore.GetAsync("/api/v1/presentations")).Content.ReadAsStringAsync();
+        Assert.Contains("UNPUBLISHED_DRAFT_DECK_TITLE", editorDecksRaw, StringComparison.Ordinal);
+
+        // 4. Presentation slide HighlightObjectId must exist, be authorized, and belong to pinned release
+        var badHighlightResp = await editorCore.PostAsJsonAsync($"/api/v1/presentations/{draftDeck.Id}/slides", new AddPresentationSlideRequest(
+            Title: "Invalid Highlight Slide",
+            SpeakerNotes: "Highlight not in Jira release",
+            DiagramId: DiaJiraDcId,
+            PinnedReleaseId: Guid.Parse("66666666-6666-6666-6666-666666666707"),
+            ScenarioId: null,
+            HighlightObjectId: SyntheticSeedData.ObjAppAiAgentId));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, badHighlightResp.StatusCode);
+        var badHlErr = await badHighlightResp.Content.ReadFromJsonAsync<ApiErrorResponse>(JsonOpts);
+        Assert.Equal("INVALID_HIGHLIGHT_OBJECT", badHlErr?.Code);
+
+        // 5. Saved presentation simulation results stay pinned even after live DependencyRule is deleted
+        var beforeDeletePlayback = await (await viewer.GetAsync($"/api/v1/presentations/{SimulationPresentationService.PresentationExecDeckId}/playback"))
+            .Content.ReadFromJsonAsync<PresentationPlaybackDto>(JsonOpts);
+        Assert.Equal("RedundancyDegraded", beforeDeletePlayback!.Slides[1].SimulationOverlay!.Results.Single(r => r.ObjectId == ObjGwEngProxyId).State);
+
+        var deleteRuleResp = await editorCore.DeleteAsync($"/api/v1/dependency-rules/{SimulationPresentationService.RuleJiraProxyNodesId}");
+        Assert.Equal(HttpStatusCode.OK, deleteRuleResp.StatusCode);
+
+        // Live simulation now sees AssumedAvailable because the live quorum rule was deleted...
+        var liveAfterDelete = await (await viewer.PostAsJsonAsync("/api/v1/simulations/evaluate", new EvaluateSimulationRequest(
+            FailedObjectIds: [ObjJiraNode01Id],
+            DiagramId: DiaJiraDcId))).Content.ReadFromJsonAsync<SimulationEvaluationResponseDto>(JsonOpts);
+        Assert.Equal("AssumedAvailable", liveAfterDelete!.Results.Single(r => r.ObjectId == ObjGwEngProxyId).State);
+
+        // ...while the pinned presentation playback STILL preserves RedundancyDegraded from its pinned rule snapshot!
+        var afterDeletePlayback = await (await viewer.GetAsync($"/api/v1/presentations/{SimulationPresentationService.PresentationExecDeckId}/playback"))
+            .Content.ReadFromJsonAsync<PresentationPlaybackDto>(JsonOpts);
+        Assert.Equal("RedundancyDegraded", afterDeletePlayback!.Slides[1].SimulationOverlay!.Results.Single(r => r.ObjectId == ObjGwEngProxyId).State);
+
+        // 6. Anonymous auth-config discovery & authenticated /me endpoint
+        var authCfgResp = await anon.GetAsync("/api/v1/auth/config");
+        Assert.Equal(HttpStatusCode.OK, authCfgResp.StatusCode);
+        var meResp = await viewer.GetAsync("/api/v1/me");
+        Assert.Equal(HttpStatusCode.OK, meResp.StatusCode);
+    }
 }

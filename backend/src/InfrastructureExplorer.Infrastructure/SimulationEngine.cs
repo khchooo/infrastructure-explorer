@@ -25,7 +25,8 @@ public sealed record DependencyRuleInput(
     QuorumMode QuorumMode,
     int QuorumK,
     IReadOnlyList<Guid> ProviderObjectIds,
-    bool HasUnauthorizedProviders = false);
+    bool HasUnauthorizedProviders = false,
+    int HiddenProviderCount = 0);
 
 public sealed record RuleEvaluationEvidence(
     Guid RuleId,
@@ -235,19 +236,25 @@ public static class DeterministicSimulationEngine
 
         foreach (var rule in rules)
         {
-            var providerCount = rule.ProviderObjectIds.Count + (rule.HasUnauthorizedProviders ? 1 : 0);
-            var required = ComputeRequiredCount(rule.QuorumMode, rule.QuorumK, Math.Max(1, rule.ProviderObjectIds.Count));
-            var quorumLabel = rule.QuorumMode switch
-            {
-                QuorumMode.ALL => $"ALL ({required}/{rule.ProviderObjectIds.Count})",
-                QuorumMode.ANY => $"ANY (1/{rule.ProviderObjectIds.Count})",
-                QuorumMode.K_OF_N => $"{required}-of-{rule.ProviderObjectIds.Count}",
-                _ => rule.QuorumMode.ToString(),
-            };
+            var hiddenCount = rule.HiddenProviderCount > 0
+                ? rule.HiddenProviderCount
+                : rule.HasUnauthorizedProviders ? 1 : 0;
+            var hasRestricted = hiddenCount > 0;
+            var totalProviderCount = rule.ProviderObjectIds.Count + hiddenCount;
+            var required = ComputeRequiredCount(rule.QuorumMode, rule.QuorumK, Math.Max(1, totalProviderCount));
+            var quorumLabel = hasRestricted
+                ? $"{rule.QuorumMode} (restricted)"
+                : rule.QuorumMode switch
+                {
+                    QuorumMode.ALL => $"ALL ({required}/{rule.ProviderObjectIds.Count})",
+                    QuorumMode.ANY => $"ANY (1/{rule.ProviderObjectIds.Count})",
+                    QuorumMode.K_OF_N => $"{required}-of-{rule.ProviderObjectIds.Count}",
+                    _ => rule.QuorumMode.ToString(),
+                };
 
             var available = 0;
             var failedOrUnavailable = 0;
-            var unknown = rule.HasUnauthorizedProviders ? 1 : 0;
+            var visibleUnknown = 0;
             var impactedLabels = new List<string>();
 
             foreach (var pid in rule.ProviderObjectIds)
@@ -273,23 +280,28 @@ public static class DeterministicSimulationEngine
                         impactedLabels.Add($"{labelFn(pid)} ({pState})");
                         break;
                     case SimulatedObjectState.Unknown:
-                        unknown++;
+                        visibleUnknown++;
                         impactedLabels.Add($"{labelFn(pid)} (Unknown)");
                         break;
                 }
             }
 
-            if (rule.HasUnauthorizedProviders)
+            var totalUnknown = visibleUnknown + hiddenCount;
+            if (hasRestricted)
             {
                 impactedLabels.Add("restricted/unassessed provider");
             }
+
+            // Redact exact hidden provider count in returned evidence so unauthorized callers cannot infer hidden topology counts (AC-024)
+            var reportedRequired = hasRestricted ? Math.Min(required, rule.ProviderObjectIds.Count) : required;
+            var reportedUnknown = hasRestricted ? visibleUnknown + 1 : totalUnknown;
 
             string outcome;
             string reason;
 
             if (available >= required)
             {
-                if (failedOrUnavailable > 0 || unknown > 0)
+                if (failedOrUnavailable > 0 || totalUnknown > 0)
                 {
                     if (rule.IsOptional)
                     {
@@ -311,9 +323,9 @@ public static class DeterministicSimulationEngine
                     reason = $"Rule '{rule.GroupName}' ({quorumLabel}) satisfied ({available} available).";
                 }
             }
-            else if (available + unknown >= required && unknown > 0)
+            else if (available + totalUnknown >= required && totalUnknown > 0)
             {
-                // Cannot prove quorum met without unknown providers -> Unknown (AC-020: Unknown is not healthy!)
+                // Cannot prove quorum met without unknown/hidden providers -> Unknown (AC-020: Unknown is not healthy!)
                 if (rule.IsOptional)
                 {
                     anyOptionalDegraded = true;
@@ -324,13 +336,15 @@ public static class DeterministicSimulationEngine
                 {
                     anyRequiredUnknown = true;
                     outcome = "Unknown";
-                    reason = $"Required rule '{rule.GroupName}' ({quorumLabel}) cannot be proven met ({available} available, {unknown} unknown): impact cannot be fully assessed.";
+                    reason = hasRestricted
+                        ? $"Required rule '{rule.GroupName}' ({quorumLabel}) cannot be proven met because one or more restricted dependencies cannot be assessed."
+                        : $"Required rule '{rule.GroupName}' ({quorumLabel}) cannot be proven met ({available} available, {totalUnknown} unknown): impact cannot be fully assessed.";
                 }
                 reasons.Add(reason);
             }
             else
             {
-                // Even if all unknown providers were available, quorum still cannot be satisfied
+                // Even if all unknown/hidden providers were available, quorum still cannot be satisfied
                 if (rule.IsOptional)
                 {
                     anyOptionalDegraded = true;
@@ -341,7 +355,9 @@ public static class DeterministicSimulationEngine
                 {
                     anyRequiredUnavailable = true;
                     outcome = "Unavailable";
-                    reason = $"Required rule '{rule.GroupName}' ({quorumLabel}) failed ({available} available < {required} required): {string.Join(", ", impactedLabels)}.";
+                    reason = hasRestricted
+                        ? $"Required rule '{rule.GroupName}' ({quorumLabel}) failed: insufficient available providers ({string.Join(", ", impactedLabels)})."
+                        : $"Required rule '{rule.GroupName}' ({quorumLabel}) failed ({available} available < {required} required): {string.Join(", ", impactedLabels)}.";
                 }
                 reasons.Add(reason);
             }
@@ -351,10 +367,10 @@ public static class DeterministicSimulationEngine
                 rule.GroupName,
                 rule.IsOptional,
                 quorumLabel,
-                required,
+                reportedRequired,
                 available,
                 failedOrUnavailable,
-                unknown,
+                reportedUnknown,
                 outcome,
                 reason));
         }

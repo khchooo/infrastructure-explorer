@@ -536,6 +536,16 @@ presentations.MapGet("/{presentationId:guid}/playback", async (
     CancellationToken ct) =>
     ToHttpResult(await simService.GetPresentationPlaybackAsync(accessor.CurrentUser!, presentationId, ct)));
 
+v1.MapGet("/auth/config", (SecurityPolicySettings posture, AuthOptions opts) =>
+    Results.Ok(new
+    {
+        authMode = posture.OidcConfigured && !posture.EnableSyntheticDevAuth ? "OIDC" : "SyntheticDevAuth",
+        syntheticDevAuthEnabled = app.Environment.IsDevelopment() && opts.EnableSyntheticDevAuth,
+        oidcConfigured = posture.OidcConfigured,
+        oidcAuthority = posture.OidcConfigured ? opts.OidcAuthority : null,
+        oidcAudience = posture.OidcConfigured ? opts.OidcAudience : null,
+    }));
+
 if (app.Environment.IsDevelopment() && authOptions.EnableSyntheticDevAuth)
 {
     v1.MapGet("/dev/identities", () => Results.Ok(SyntheticIdentities.ListSummaries()));
