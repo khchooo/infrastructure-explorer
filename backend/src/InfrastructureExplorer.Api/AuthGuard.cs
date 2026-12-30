@@ -23,6 +23,7 @@ public sealed class OidcRoleMappingRule
 public sealed class AuthOptions
 {
     public bool EnableSyntheticDevAuth { get; set; }
+    public bool EnableLocalAccounts { get; set; }
     public string? OidcAuthority { get; set; }
     public string? OidcAudience { get; set; }
     public bool OidcRequireHttpsMetadata { get; set; } = true;
@@ -44,19 +45,20 @@ public static class DevAuthStartupGuard
                 "SECURITY_GUARD: Auth:EnableSyntheticDevAuth cannot be enabled outside the Development environment.");
         }
 
-        if (!environment.IsDevelopment() && string.IsNullOrWhiteSpace(options.OidcAuthority))
+        var oidcConfigured = !string.IsNullOrWhiteSpace(options.OidcAuthority);
+        if (!environment.IsDevelopment() && !oidcConfigured && !options.EnableLocalAccounts)
         {
             throw new InvalidOperationException(
-                "SECURITY_GUARD: Corporate OIDC authority (Auth:OidcAuthority) is required outside the Development environment.");
+                "SECURITY_GUARD: Corporate OIDC authority (Auth:OidcAuthority) or Local Accounts (Auth:EnableLocalAccounts) is required outside the Development environment.");
         }
 
-        if (!environment.IsDevelopment() && string.IsNullOrWhiteSpace(options.OidcAudience))
+        if (!environment.IsDevelopment() && oidcConfigured && string.IsNullOrWhiteSpace(options.OidcAudience))
         {
             throw new InvalidOperationException(
-                "SECURITY_GUARD: Corporate OIDC audience (Auth:OidcAudience) is required outside the Development environment.");
+                "SECURITY_GUARD: Corporate OIDC audience (Auth:OidcAudience) is required when Auth:OidcAuthority is configured.");
         }
 
-        if (!string.IsNullOrWhiteSpace(options.OidcAuthority) && options.OidcRequireHttpsMetadata)
+        if (oidcConfigured && options.OidcRequireHttpsMetadata)
         {
             if (!Uri.TryCreate(options.OidcAuthority, UriKind.Absolute, out var uri)
                 || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
@@ -513,17 +515,24 @@ public sealed class SyntheticDevAuthMiddleware(
 {
     public const string DevUserHeader = "X-Dev-User";
 
-    public async Task InvokeAsync(HttpContext context, RequestUserAccessor accessor, ExplorerDbContext db)
+    public async Task InvokeAsync(
+        HttpContext context,
+        RequestUserAccessor accessor,
+        ExplorerDbContext db,
+        SetupAndLocalAuthService setupAuth)
     {
         if (context.Request.Path.StartsWithSegments("/api/v1"))
         {
             context.Response.Headers.CacheControl = "no-store";
         }
 
-        // Health, auth-config, and dev-identity discovery endpoints do not require authentication.
+        // Health, auth-config, initial setup, local login, and dev-identity discovery endpoints do not require prior authentication.
         if (context.Request.Path.Equals("/health", StringComparison.OrdinalIgnoreCase)
             || context.Request.Path.Equals("/health/ready", StringComparison.OrdinalIgnoreCase)
             || context.Request.Path.Equals("/api/v1/auth/config", StringComparison.OrdinalIgnoreCase)
+            || context.Request.Path.Equals("/api/v1/auth/login", StringComparison.OrdinalIgnoreCase)
+            || context.Request.Path.Equals("/api/v1/setup/status", StringComparison.OrdinalIgnoreCase)
+            || context.Request.Path.Equals("/api/v1/setup/complete", StringComparison.OrdinalIgnoreCase)
             || (env.IsDevelopment() && authOptions.EnableSyntheticDevAuth
                 && context.Request.Path.Equals("/api/v1/dev/identities", StringComparison.OrdinalIgnoreCase)))
         {
@@ -537,12 +546,41 @@ public sealed class SyntheticDevAuthMiddleware(
             return;
         }
 
-        // 1. Corporate OIDC Bearer JWT path (active in Production/Staging and supported in Development when configured).
+        // 1. Bearer token path: LocalAuth revocable session token OR Corporate OIDC JWT.
         var authHeader = context.Request.Headers.Authorization.FirstOrDefault();
         if (!string.IsNullOrWhiteSpace(authHeader)
             && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
         {
             var rawToken = authHeader["Bearer ".Length..].Trim();
+
+            if (rawToken.StartsWith(SetupAndLocalAuthService.SessionTokenPrefix, StringComparison.Ordinal))
+            {
+                if (!authOptions.EnableLocalAccounts)
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    await context.Response.WriteAsJsonAsync(new ApiErrorResponse(
+                        "LOCAL_AUTH_DISABLED",
+                        "Local account authentication is disabled.",
+                        accessor.CorrelationId));
+                    return;
+                }
+
+                var localUser = await setupAuth.ResolveSessionUserAsync(rawToken, context.RequestAborted);
+                if (localUser is null)
+                {
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    await context.Response.WriteAsJsonAsync(new ApiErrorResponse(
+                        "LOCAL_SESSION_INVALID",
+                        "Local session is invalid, expired, or revoked.",
+                        accessor.CorrelationId));
+                    return;
+                }
+
+                accessor.CurrentUser = localUser;
+                await next(context);
+                return;
+            }
+
             var validation = await oidcValidator.ValidateAsync(rawToken, DateTime.UtcNow, context.RequestAborted);
             if (!validation.IsValid || validation.Claims is null)
             {

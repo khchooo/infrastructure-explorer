@@ -132,6 +132,18 @@ public static class SyntheticSeedData
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Initializes mandatory reference metadata (object types and relationship types) for a clean
+    /// empty database without inserting any synthetic workspaces, objects, diagrams, or demo data.
+    /// </summary>
+    public static async Task EnsureMandatoryTypesAsync(ExplorerDbContext db, CancellationToken ct = default)
+    {
+        await UpsertObjectTypesAsync(db, ct);
+        await UpsertRelationshipTypesAsync(db, ct);
+        await db.SaveChangesAsync(ct);
+        await M5cExpandedPortfolioSeed.UpsertAdditionalTypesAsync(db, ct);
+    }
+
     public static async Task SeedEnterpriseAiAgentReferenceAsync(ExplorerDbContext db, CancellationToken ct = default)
     {
         var aiObjects = new[]

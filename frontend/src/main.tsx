@@ -1,5 +1,7 @@
-import { lazy, StrictMode, Suspense } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { type AuthConfigDto, getAccessToken } from './api/authSession';
+import { catalogApi } from './api/client';
 import { getInitialLocale, TRANSLATIONS } from './i18n/locales';
 import { applyTheme, getInitialTheme } from './theme';
 import './styles.css';
@@ -17,6 +19,8 @@ const AdminAuditView = lazy(() => import('./views/AdminAuditView'));
 const DisasterSimulatorView = lazy(() => import('./views/DisasterSimulatorView'));
 const PresentationBuilderView = lazy(() => import('./views/PresentationBuilderView'));
 const RoadmapPlaceholder = lazy(() => import('./views/RoadmapPlaceholder'));
+const SetupWizardView = lazy(() => import('./views/SetupWizardView'));
+const LoginView = lazy(() => import('./views/LoginView'));
 const App = lazy(() => import('./App'));
 const Builder = lazy(() => import('./Builder'));
 const EnterpriseMap = lazy(() => import('./EnterpriseMap'));
@@ -30,9 +34,22 @@ if (!root) {
 }
 
 const initialMessages = TRANSLATIONS[getInitialLocale()];
-const path = location.pathname;
 
-function renderRoute() {
+function renderRoute(path: string, authConfig: AuthConfigDto | null) {
+  if (path === '/setup') {
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+        <SetupWizardView />
+      </Suspense>
+    );
+  }
+  if (path === '/login') {
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+        <LoginView authConfig={authConfig} />
+      </Suspense>
+    );
+  }
   if (path === '/diagram') {
     return (
       <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
@@ -152,4 +169,65 @@ function renderRoute() {
   );
 }
 
-createRoot(root).render(<StrictMode>{renderRoute()}</StrictMode>);
+function BootstrapGate() {
+  const [authConfig, setAuthConfig] = useState<AuthConfigDto | null>(null);
+  const [checked, setChecked] = useState(false);
+  const path = location.pathname;
+
+  useEffect(() => {
+    let active = true;
+    catalogApi
+      .getAuthConfig()
+      .then((cfg) => {
+        if (!active) return;
+        setAuthConfig(cfg);
+      })
+      .catch(() => {
+        // Fall back to direct route rendering if auth config cannot be reached.
+      })
+      .finally(() => {
+        if (active) setChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!checked) {
+    return <p role="status">{initialMessages.common.loading}</p>;
+  }
+
+  if (authConfig?.setupRequired) {
+    if (path !== '/setup') {
+      window.history.replaceState(null, '', '/setup');
+    }
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+        <SetupWizardView />
+      </Suspense>
+    );
+  }
+
+  if (
+    path !== '/setup' &&
+    path !== '/login' &&
+    authConfig &&
+    !authConfig.syntheticDevAuthEnabled &&
+    !getAccessToken()
+  ) {
+    window.history.replaceState(null, '', '/login');
+    return (
+      <Suspense fallback={<p role="status">{initialMessages.common.loading}</p>}>
+        <LoginView authConfig={authConfig} />
+      </Suspense>
+    );
+  }
+
+  return renderRoute(path, authConfig);
+}
+
+createRoot(root).render(
+  <StrictMode>
+    <BootstrapGate />
+  </StrictMode>,
+);

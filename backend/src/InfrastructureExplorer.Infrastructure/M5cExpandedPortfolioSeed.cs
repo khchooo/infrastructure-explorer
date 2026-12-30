@@ -123,7 +123,7 @@ public static class M5cExpandedPortfolioSeed
         await PublishExpandedV2ReleasesAsync(db, ct);
     }
 
-    private static async Task UpsertAdditionalTypesAsync(ExplorerDbContext db, CancellationToken ct)
+    public static async Task UpsertAdditionalTypesAsync(ExplorerDbContext db, CancellationToken ct = default)
     {
         var newObjTypes = new[]
         {
