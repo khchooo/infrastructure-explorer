@@ -726,6 +726,37 @@ export const enCatalog = {
     oidcHint: 'Corporate OIDC Bearer sessions are also supported by this deployment.',
     invalidCredentials: 'Invalid username or password.',
   },
+  authAdmin: {
+    tabPosture: 'Security & Posture',
+    tabUsersRoles: 'Users & Roles',
+    tabAuthLdap: 'Authentication & LDAP',
+    usersHeading: 'User Accounts',
+    createUserBtn: 'Create Local User',
+    rolesHeading: 'Built-In System Roles & Permissions',
+    authMethodsHeading: 'Authentication Methods',
+    ldapHeading: 'Active Directory / LDAP Configuration',
+    ldapActionsHeading: 'Directory Verification & Synchronization',
+    ldapMappingsHeading: 'AD Group → Role Mappings',
+    ldapSyncHistoryHeading: 'Synchronization History',
+    saveSettingsBtn: 'Save Settings',
+    saveLdapBtn: 'Save LDAP Configuration',
+    testConnectionBtn: 'Test Connection',
+    testAuthBtn: 'Test Authentication',
+    previewUsersBtn: 'Preview Users',
+    previewGroupsBtn: 'Preview Groups',
+    runSyncBtn: 'Run Manual Sync',
+    addMappingBtn: 'Save Group Mapping',
+    deleteBtn: 'Remove',
+    enableBtn: 'Enable',
+    disableBtn: 'Disable',
+    adminRequiredMsg:
+      'Administrator privileges are required to manage users, roles, and authentication settings.',
+    emergencyAdminBadge: 'Emergency Admin',
+    activeBadge: 'Active',
+    disabledBadge: 'Disabled',
+    secretProtectedHint:
+      'Bind credentials are encrypted at rest or resolved via env:VAR_NAME and never returned in responses.',
+  },
 } as const;
 
 export type TranslationCatalog = {

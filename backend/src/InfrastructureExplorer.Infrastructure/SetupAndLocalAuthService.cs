@@ -649,6 +649,7 @@ public sealed class SetupAndLocalAuthService(
     public async Task<ServiceResult<LocalAuthSessionDto>> LoginAsync(
         LocalLoginRequest request,
         string correlationId,
+        UserAndAuthAdminService? ldapAuthService = null,
         CancellationToken ct = default)
     {
         var username = request.Username?.Trim().ToLowerInvariant() ?? string.Empty;
@@ -666,15 +667,17 @@ public sealed class SetupAndLocalAuthService(
 
         try
         {
-            Guid userId;
-            string displayName;
-            string passwordHash;
-            string systemRole;
-            bool isActive;
+            Guid userId = Guid.Empty;
+            string displayName = string.Empty;
+            string passwordHash = string.Empty;
+            string systemRole = "Viewer";
+            bool isActive = false;
+            string authSource = "Local";
+            bool foundUser = false;
 
             await using (var findUser = new NpgsqlCommand(
                 """
-                SELECT id, display_name, password_hash, system_role, is_active
+                SELECT id, display_name, password_hash, system_role, is_active, auth_source
                 FROM local_users
                 WHERE username = @u
                 LIMIT 1;
@@ -682,28 +685,55 @@ public sealed class SetupAndLocalAuthService(
             {
                 findUser.Parameters.AddWithValue("u", username);
                 await using var reader = await findUser.ExecuteReaderAsync(ct);
-                if (!await reader.ReadAsync(ct))
+                if (await reader.ReadAsync(ct))
+                {
+                    foundUser = true;
+                    userId = reader.GetGuid(0);
+                    displayName = reader.GetString(1);
+                    passwordHash = reader.GetString(2);
+                    systemRole = reader.GetString(3);
+                    isActive = reader.GetBoolean(4);
+                    authSource = reader.GetString(5);
+                }
+            }
+
+            if (foundUser && string.Equals(authSource, "Local", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!isActive || !PasswordSecurity.VerifyPassword(request.Password, passwordHash))
                 {
                     await WriteAuditAsync(
-                        $"local:{username}", "LOCAL_LOGIN", "LocalUser", null, "Denied",
-                        "Local login failed: unknown account.", correlationId, "LocalAuth", ct);
+                        $"local:{username}", "LOCAL_LOGIN", "LocalUser", userId, "Denied",
+                        isActive ? "Local login failed: invalid password." : "Local login failed: account is disabled.",
+                        correlationId, "LocalAuth", ct);
+                    return ServiceResult<LocalAuthSessionDto>.Fail(401, "INVALID_CREDENTIALS", "Invalid username or password.");
+                }
+            }
+            else
+            {
+                // Either an existing LDAP user or a new Active Directory user authenticating for the first time.
+                if (ldapAuthService is null)
+                {
+                    await WriteAuditAsync(
+                        $"local:{username}", "LOCAL_LOGIN", "LocalUser", foundUser ? userId : null, "Denied",
+                        "Login failed: unknown local account.", correlationId, "LocalAuth", ct);
                     return ServiceResult<LocalAuthSessionDto>.Fail(401, "INVALID_CREDENTIALS", "Invalid username or password.");
                 }
 
-                userId = reader.GetGuid(0);
-                displayName = reader.GetString(1);
-                passwordHash = reader.GetString(2);
-                systemRole = reader.GetString(3);
-                isActive = reader.GetBoolean(4);
-            }
+                var (ok, errCode, errMsg, principal) = await ldapAuthService.AuthenticateLdapUserAsync(
+                    username, request.Password, correlationId, ct);
+                if (!ok || principal is null)
+                {
+                    var statusCode = errCode is "LDAP_GROUP_FORBIDDEN" or "ACCOUNT_DISABLED" ? 403 : 401;
+                    return ServiceResult<LocalAuthSessionDto>.Fail(
+                        statusCode,
+                        errCode ?? "INVALID_CREDENTIALS",
+                        errMsg ?? "Invalid username or password.");
+                }
 
-            if (!isActive || !PasswordSecurity.VerifyPassword(request.Password, passwordHash))
-            {
-                await WriteAuditAsync(
-                    $"local:{username}", "LOCAL_LOGIN", "LocalUser", userId, "Denied",
-                    isActive ? "Local login failed: invalid password." : "Local login failed: account is disabled.",
-                    correlationId, "LocalAuth", ct);
-                return ServiceResult<LocalAuthSessionDto>.Fail(401, "INVALID_CREDENTIALS", "Invalid username or password.");
+                userId = principal.UserId;
+                displayName = principal.DisplayName;
+                systemRole = principal.SystemRole;
+                authSource = "LDAP";
             }
 
             var now = DateTime.UtcNow;
@@ -742,14 +772,18 @@ public sealed class SetupAndLocalAuthService(
                 }
             }
 
+            var principalPrefix = string.Equals(authSource, "LDAP", StringComparison.OrdinalIgnoreCase) ? "ldap" : "local";
+            var scheme = string.Equals(authSource, "LDAP", StringComparison.OrdinalIgnoreCase) ? "LDAP" : "LocalAuth";
+            var action = string.Equals(authSource, "LDAP", StringComparison.OrdinalIgnoreCase) ? "LDAP_LOGIN" : "LOCAL_LOGIN";
+
             await WriteAuditAsync(
-                $"local:{username}", "LOCAL_LOGIN", "LocalUser", userId, "Allowed",
-                $"Local authentication succeeded for role '{systemRole}'.", correlationId, "LocalAuth", ct);
+                $"{principalPrefix}:{username}", action, "LocalUser", userId, "Allowed",
+                $"{scheme} authentication succeeded for role '{systemRole}'.", correlationId, scheme, ct);
 
             return ServiceResult<LocalAuthSessionDto>.Ok(new LocalAuthSessionDto(
                 AccessToken: rawToken,
                 ExpiresAtUtc: expiresAt,
-                UserId: $"local:{username}",
+                UserId: $"{principalPrefix}:{username}",
                 Username: username,
                 DisplayName: displayName,
                 SystemRole: systemRole,

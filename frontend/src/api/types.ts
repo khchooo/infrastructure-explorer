@@ -1113,3 +1113,141 @@ export interface DemoImportResultDto {
   diagramCount: number;
   importedAtUtc: string;
 }
+
+export interface BuiltInRoleDto {
+  roleKey: string;
+  displayName: string;
+  description: string;
+  defaultWorkspaceRole: string;
+  defaultClearance: string;
+  canManageUsersAndAuth: boolean;
+  canEditArchitecture: boolean;
+  canPublishArchitecture: boolean;
+  canManageIntegrations: boolean;
+  canRunSimulation: boolean;
+  canReadAudit: boolean;
+  canRevealSensitive: boolean;
+}
+
+export interface WorkspacePermissionOverrideDto {
+  workspaceKey: string;
+  role: string;
+  clearance: string;
+}
+
+export interface ManagedUserDto {
+  id: string;
+  username: string;
+  displayName: string;
+  email: string;
+  systemRole: string;
+  authSource: 'Local' | 'LDAP' | string;
+  externalDn: string | null;
+  isEmergencyAdmin: boolean;
+  isActive: boolean;
+  ldapGroups: string[];
+  workspaceOverrides: WorkspacePermissionOverrideDto[];
+  createdAtUtc: string;
+  lastLoginAtUtc: string | null;
+}
+
+export interface AuthMethodSettingsDto {
+  localAccountsEnabled: boolean;
+  ldapEnabled: boolean;
+  oidcEnabled: boolean;
+  oidcAuthority: string;
+  oidcAudience: string;
+  oidcRequireHttps: boolean;
+  sessionTtlHours: number;
+  updatedAtUtc: string;
+  updatedBy: string | null;
+}
+
+export interface LdapConfigDto {
+  enabled: boolean;
+  host: string;
+  port: number;
+  securityMode: 'LDAPS' | 'StartTLS' | 'None' | string;
+  hasTrustedCaPem: boolean;
+  baseDn: string;
+  userSearchBase: string;
+  groupSearchBase: string;
+  bindDn: string;
+  hasBindSecret: boolean;
+  bindSecretRedacted: string;
+  userSearchFilter: string;
+  groupSearchFilter: string;
+  usernameAttribute: string;
+  displayNameAttribute: string;
+  emailAttribute: string;
+  groupMembershipAttribute: string;
+  allowedGroups: string[];
+  connectTimeoutSeconds: number;
+  searchTimeoutSeconds: number;
+  syncIntervalMinutes: number;
+  lastSyncAtUtc: string | null;
+  lastSyncStatus: string | null;
+  updatedAtUtc: string;
+  updatedBy: string | null;
+}
+
+export interface LdapTestConnectionResultDto {
+  success: boolean;
+  elapsedMs: number;
+  securityMode: string;
+  message: string;
+}
+
+export interface LdapTestAuthResultDto {
+  authenticated: boolean;
+  allowedByGroupPolicy: boolean;
+  userDn: string | null;
+  displayName: string | null;
+  email: string | null;
+  resolvedSystemRole: string;
+  groups: string[];
+  message: string;
+}
+
+export interface LdapPreviewUserDto {
+  username: string;
+  displayName: string;
+  email: string;
+  dn: string;
+  groups: string[];
+  allowedByPolicy: boolean;
+  resolvedSystemRole: string;
+}
+
+export interface LdapPreviewGroupDto {
+  name: string;
+  dn: string;
+  memberCount: number;
+}
+
+export interface LdapGroupRoleMappingDto {
+  id: string;
+  groupIdentifier: string;
+  systemRole: string;
+  workspaceKey: string;
+  workspaceRole: string;
+  clearance: string;
+  canRevealSensitive: boolean;
+  canReadAudit: boolean;
+  canExportSensitive: boolean;
+  createdAtUtc: string;
+}
+
+export interface LdapSyncRunDto {
+  id: string;
+  triggerMode: string;
+  triggeredBy: string;
+  status: string;
+  usersScanned: number;
+  usersCreated: number;
+  usersUpdated: number;
+  usersDisabled: number;
+  errorSummary: string | null;
+  startedAtUtc: string;
+  completedAtUtc: string | null;
+}
