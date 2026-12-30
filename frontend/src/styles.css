@@ -190,16 +190,31 @@ a {
   gap: 10px;
   max-height: 70vh;
   overflow-y: auto;
+  padding: 2px 6px 4px 2px;
 }
 
 .object-card {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   width: 100%;
   text-align: left;
-  padding: 12px;
+  padding: 12px 14px;
   border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-left: 4px solid var(--nc-api);
+  transition:
+    border-color 0.12s ease,
+    background-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.object-card:hover {
+  border-color: var(--primary);
+  box-shadow: var(--shadow);
 }
 
 .object-card.cat-access {
@@ -221,24 +236,29 @@ a {
 .object-card.selected {
   border-color: var(--primary);
   background: var(--info-bg);
+  box-shadow: 0 0 0 1px var(--primary);
 }
 
 .card-top {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
 }
 
 .obj-key {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.8rem;
+  font-weight: 700;
   color: var(--cyan);
 }
 
 .card-title {
-  font-weight: 600;
-  margin: 4px 0 6px;
+  font-weight: 650;
+  font-size: 0.92rem;
+  line-height: 1.3;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .badge-row {
@@ -356,6 +376,12 @@ a {
 .muted {
   color: var(--muted);
   font-size: 0.86rem;
+}
+
+.card-top .muted {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  flex-shrink: 0;
 }
 
 .inline-row {

@@ -20,6 +20,7 @@ import {
   TopologyCanvas,
 } from './graph/TopologyCanvas';
 import { useLocale } from './i18n/locales';
+import { safeUuid } from './utils/safeUuid';
 import '@xyflow/react/dist/style.css';
 import './builder.css';
 
@@ -511,7 +512,7 @@ function BuilderWorkspace({
     if (!editable || !label) return;
     const existingCount = graph.zones?.length ?? 0;
     const zone: BuilderZoneDto = {
-      id: `z-${crypto.randomUUID().slice(0, 8)}`,
+      id: `z-${safeUuid().slice(0, 8)}`,
       label: label.toUpperCase(),
       x: 40 + (existingCount % 3) * 320,
       y: 40 + Math.floor(existingCount / 3) * 240,
@@ -589,7 +590,7 @@ function BuilderWorkspace({
     if (!diagram || !source || !target || source === target) return;
     const data = new FormData(event.currentTarget);
     const relationshipType = String(data.get('type'));
-    const protocol = String(data.get('protocol') ?? '');
+    const protocol = String(data.get('protocol') ?? '').trim();
     const style = (styles.find((st) => st === data.get('style')) ?? 'animated') as Style;
     await run(async () => {
       const existing = await request<RelationshipDto[]>(
@@ -604,7 +605,7 @@ function BuilderWorkspace({
             r.relationshipTypeKey === relationshipType,
         ) ??
         (await catalogApi.createRelationship(user, {
-          relationshipKey: `LINK-${crypto.randomUUID()}`,
+          relationshipKey: `LINK-${safeUuid()}`,
           relationshipTypeKey: relationshipType,
           sourceObjectId: source,
           targetObjectId: target,
@@ -616,6 +617,7 @@ function BuilderWorkspace({
           classification: 'Internal',
         }));
       if (graph.edges.some((item) => item.relationshipId === relationship.id)) {
+        setSelectedEdge(relationship.id);
         setDialog(null);
         return;
       }
@@ -671,7 +673,7 @@ function BuilderWorkspace({
   async function transition(action: 'submit' | 'approve' | 'publish') {
     if (!version || dirty) return;
     await run(async () => {
-      if (action === 'publish') publishKey.current ??= crypto.randomUUID();
+      if (action === 'publish') publishKey.current ??= safeUuid();
       const result = await request<Version>(`${base}/${action}`, user, {
         method: 'POST',
         headers:
@@ -968,7 +970,10 @@ function BuilderWorkspace({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDialog('createObject')}
+                    onClick={() => {
+                      setError('');
+                      setDialog('createObject');
+                    }}
                     data-testid="open-create-obj-btn"
                   >
                     + {t.createObject}
@@ -976,12 +981,33 @@ function BuilderWorkspace({
                   <button
                     type="button"
                     disabled={graph.nodes.length < 2}
-                    onClick={() => setDialog('connect')}
+                    onClick={() => {
+                      setError('');
+                      const validSource = graph.nodes.some((n) => n.objectId === source)
+                        ? source
+                        : selectedId && graph.nodes.some((n) => n.objectId === selectedId)
+                          ? selectedId
+                          : (graph.nodes[0]?.objectId ?? '');
+                      const validTarget =
+                        graph.nodes.some((n) => n.objectId === target) && target !== validSource
+                          ? target
+                          : (graph.nodes.find((n) => n.objectId !== validSource)?.objectId ?? '');
+                      setSource(validSource);
+                      setTarget(validTarget);
+                      setDialog('connect');
+                    }}
                     data-testid="open-connect-btn"
                   >
                     {s.connectionForm}
                   </button>
-                  <button type="button" onClick={() => setDialog('addZone')} data-testid="open-add-zone-btn">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError('');
+                      setDialog('addZone');
+                    }}
+                    data-testid="open-add-zone-btn"
+                  >
                     + {s.addZone}
                   </button>
                 </>
@@ -1120,6 +1146,7 @@ function BuilderWorkspace({
             onNodeDragStop={handleNodeDragStop}
             onNodesPositionChange={handlePositionsChange}
             onConnect={(connection) => {
+              setError('');
               setSource(connection.source);
               setTarget(connection.target);
               setDialog('connect');
@@ -1327,6 +1354,11 @@ function BuilderWorkspace({
                 {s.close}
               </button>
             </div>
+            {error && (
+              <p className="banner banner-error" role="alert" style={{ marginTop: 10, marginBottom: 0 }}>
+                {error}
+              </p>
+            )}
 
             {dialog === 'newDiagram' && (
               <form onSubmit={createDiagram} className="ash-dialog-form">

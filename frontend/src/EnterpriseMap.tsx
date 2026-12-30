@@ -30,6 +30,7 @@ import { FlowMarkerDefs, LogicalFlowEdge } from './graph/LogicalFlowEdge';
 import { saveGraphReturnState } from './graph/navigationState';
 import { TopologyIcon } from './graph/TopologyIcons';
 import { useLocale } from './i18n/locales';
+import { safeUuid } from './utils/safeUuid';
 import { useTheme } from './theme';
 import '@xyflow/react/dist/style.css';
 import './graph/graph.css';
@@ -725,7 +726,7 @@ function EnterpriseMapWorkspace({
 
   const navigateToObjectDetail = useCallback(
     (objectId: string) => {
-      const token = crypto.randomUUID().slice(0, 8);
+      const token = safeUuid().slice(0, 8);
       const snapshot: SavedMapState = {
         user,
         mode,
