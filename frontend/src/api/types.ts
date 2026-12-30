@@ -1063,3 +1063,53 @@ export interface PresentationPlaybackDto {
   sensitiveModeForcedOff: boolean;
   slides: PresentationSlidePlaybackDto[];
 }
+
+export interface SetupStatusDto {
+  setupRequired: boolean;
+  setupCompleted: boolean;
+  organizationName: string;
+  defaultLanguage: string;
+  timezone: string;
+  defaultWorkspaceId: string | null;
+  demoImportAllowed: boolean;
+  hasExistingCatalogData: boolean;
+  setupCompletedAtUtc: string | null;
+}
+
+export interface CompleteSetupPayload {
+  installToken: string;
+  organizationName: string;
+  defaultLanguage: string;
+  timezone: string;
+  defaultWorkspaceKey: string;
+  defaultWorkspaceName: string;
+  adminUsername: string;
+  adminDisplayName: string;
+  adminEmail: string;
+  adminPassword: string;
+}
+
+export interface LocalLoginPayload {
+  username: string;
+  password: string;
+}
+
+export interface LocalAuthSessionDto {
+  accessToken: string;
+  expiresAtUtc: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  systemRole: string;
+  organizationName: string;
+  defaultLanguage: string;
+  timezone: string;
+}
+
+export interface DemoImportResultDto {
+  imported: boolean;
+  workspaceCount: number;
+  objectCount: number;
+  diagramCount: number;
+  importedAtUtc: string;
+}

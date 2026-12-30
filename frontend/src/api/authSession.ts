@@ -1,9 +1,16 @@
 export interface AuthConfigDto {
-  authMode: 'OIDC' | 'SyntheticDevAuth';
+  authMode: 'OIDC' | 'LocalAuth' | 'OIDC+LocalAuth' | 'SyntheticDevAuth';
   syntheticDevAuthEnabled: boolean;
+  localAccountsEnabled?: boolean;
   oidcConfigured: boolean;
   oidcAuthority: string | null;
   oidcAudience: string | null;
+  setupRequired?: boolean;
+  setupCompleted?: boolean;
+  organizationName?: string;
+  defaultLanguage?: string;
+  timezone?: string;
+  demoImportAllowed?: boolean;
 }
 
 const TOKEN_STORAGE_KEY = 'ie:oidc-access-token';

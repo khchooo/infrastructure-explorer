@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { clearAccessToken } from '../api/authSession';
+import { setupApi } from '../api/client';
 import type { DevIdentitySummary } from '../api/types';
 import { LocaleSwitcher, useLocale } from '../i18n/locales';
 import { useTheme } from '../theme';
@@ -189,6 +190,10 @@ export function AppShell({
               <span className="ash-badge ash-badge-ok ash-hide-mobile" data-testid="oidc-session-badge">
                 OIDC
               </span>
+            ) : identities.some((id) => id.authScheme === 'LocalAuth') ? (
+              <span className="ash-badge ash-badge-ok ash-hide-mobile" data-testid="local-session-badge">
+                {messages.login.localAuthBadge}
+              </span>
             ) : (
               <span className="ash-badge ash-badge-warn ash-hide-mobile">{s.syntheticData}</span>
             )}
@@ -207,18 +212,22 @@ export function AppShell({
             </button>
             {extraTopControls}
             {identities.length > 0 &&
-              (identities.length === 1 && identities[0].authScheme === 'OIDC' ? (
+              (identities.length === 1 &&
+              (identities[0].authScheme === 'OIDC' || identities[0].authScheme === 'LocalAuth') ? (
                 <span className="inline-row" style={{ gap: 6 }} data-testid="oidc-principal-info">
                   <strong>{identities[0].displayName}</strong>
                   <button
                     type="button"
                     data-testid="oidc-signout-btn"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (identities[0].authScheme === 'LocalAuth') {
+                        await setupApi.logout().catch(() => {});
+                      }
                       clearAccessToken();
-                      location.reload();
+                      window.location.assign('/login');
                     }}
                   >
-                    Sign out
+                    {messages.login.signOutBtn}
                   </button>
                 </span>
               ) : (

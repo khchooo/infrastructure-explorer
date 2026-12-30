@@ -1,3 +1,4 @@
+import { type AuthConfigDto, clearAccessToken, getAccessToken } from './authSession';
 import type {
   AdminReuseGrantDto,
   ApiContractDto,
@@ -5,9 +6,11 @@ import type {
   AuditLogPageDto,
   CatalogObjectDetail,
   CatalogObjectSummary,
+  CompleteSetupPayload,
   CreateApiContractPayload,
   CreateObjectPayload,
   CreateRelationshipPayload,
+  DemoImportResultDto,
   DependencyRuleDto,
   DevIdentitySummary,
   EnterpriseDomainMapDto,
@@ -22,6 +25,8 @@ import type {
   JiraTechDebtResponseDto,
   LiveStatusAdapterHealthDto,
   LiveStatusSnapshotResponseDto,
+  LocalAuthSessionDto,
+  LocalLoginPayload,
   MonitoringCheckMappingDto,
   ObjectLiveStatusDto,
   ObjectTypeDto,
@@ -36,12 +41,11 @@ import type {
   ScopedObjectDetailDto,
   SecurityPostureDto,
   SensitiveRevealStatusDto,
+  SetupStatusDto,
   SimulationEvaluationResponseDto,
   SimulationScenarioDto,
   WorkspaceDto,
 } from './types';
-
-import { type AuthConfigDto, clearAccessToken, getAccessToken } from './authSession';
 
 export class ApiClientError extends Error {
   status: number;
@@ -555,4 +559,30 @@ export const simulationApi = {
 
   getPlayback: (userId: string, presentationId: string) =>
     request<PresentationPlaybackDto>(`/api/v1/presentations/${presentationId}/playback`, userId),
+};
+
+export const setupApi = {
+  getStatus: () => request<SetupStatusDto>('/api/v1/setup/status', null),
+
+  completeSetup: (body: CompleteSetupPayload) =>
+    request<LocalAuthSessionDto>('/api/v1/setup/complete', null, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  login: (body: LocalLoginPayload) =>
+    request<LocalAuthSessionDto>('/api/v1/auth/login', null, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  logout: () =>
+    request<{ loggedOut: boolean }>('/api/v1/auth/logout', null, {
+      method: 'POST',
+    }),
+
+  importDemo: (userId: string | null = null) =>
+    request<DemoImportResultDto>('/api/v1/setup/import-demo', userId, {
+      method: 'POST',
+    }),
 };

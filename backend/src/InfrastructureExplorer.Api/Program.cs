@@ -50,8 +50,15 @@ builder.Services.AddSingleton(sp =>
         JiraEnabled: jiraOpts.Enabled,
         LiveStatusEnabled: liveOpts.Enabled);
 });
+builder.Services.AddSingleton(sp =>
+{
+    var opts = new SetupOptions();
+    sp.GetRequiredService<IConfiguration>().GetSection("Setup").Bind(opts);
+    return opts;
+});
 builder.Services.AddScoped<RequestUserAccessor>();
 builder.Services.AddScoped<AuthorizationPolicyService>();
+builder.Services.AddScoped<SetupAndLocalAuthService>();
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<BuilderService>();
 builder.Services.AddScoped<EnterpriseMapService>();
@@ -89,6 +96,9 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// Re-enforce startup security guard using final resolved configuration (covers runtime & test overrides).
+DevAuthStartupGuard.ValidateOrThrow(app.Environment, app.Services.GetRequiredService<AuthOptions>());
+
 // Support explicit CLI commands: --migrate and/or --seed for repeatable setup.
 if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
     || args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
@@ -97,8 +107,9 @@ if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
     var db = scope.ServiceProvider.GetRequiredService<ExplorerDbContext>();
     if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase))
     {
-        await db.Database.MigrateAsync();
-        Console.WriteLine("Migrations applied successfully.");
+        var setupSvc = scope.ServiceProvider.GetRequiredService<SetupAndLocalAuthService>();
+        await setupSvc.BootstrapSystemAsync(applyMigrations: true);
+        Console.WriteLine("Migrations and mandatory system configuration applied successfully.");
     }
 
     if (args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
@@ -119,20 +130,29 @@ if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase)
     return;
 }
 
+// Repeatable, advisory-locked clean-install bootstrap on startup (zero synthetic demo data).
+{
+    using var bootstrapScope = app.Services.CreateScope();
+    var setupOpts = bootstrapScope.ServiceProvider.GetRequiredService<SetupOptions>();
+    var setupSvc = bootstrapScope.ServiceProvider.GetRequiredService<SetupAndLocalAuthService>();
+    await setupSvc.BootstrapSystemAsync(applyMigrations: setupOpts.AutoMigrateOnStartup);
+}
+
 app.UseCors();
 app.UseMiddleware<SecurityHeadersAndCorrelationMiddleware>();
 app.UseMiddleware<SyntheticDevAuthMiddleware>();
 
-app.MapGet("/health", async (ExplorerDbContext db, SecurityPolicySettings posture, CancellationToken ct) =>
+app.MapGet("/health", async (ExplorerDbContext db, SecurityPolicySettings posture, AuthOptions opts, CancellationToken ct) =>
 {
     var canConnect = await db.Database.CanConnectAsync(ct);
+    var authMode = ResolveAuthMode(app.Environment.IsDevelopment(), posture, opts);
     return canConnect
         ? Results.Ok(new
         {
             status = "ok",
             mode = "ArchitectureMode",
             database = "connected",
-            authMode = posture.OidcConfigured && !posture.EnableSyntheticDevAuth ? "OIDC" : "SyntheticDevAuth",
+            authMode,
         })
         : Results.Problem("Database unavailable", statusCode: 503);
 });
@@ -536,15 +556,84 @@ presentations.MapGet("/{presentationId:guid}/playback", async (
     CancellationToken ct) =>
     ToHttpResult(await simService.GetPresentationPlaybackAsync(accessor.CurrentUser!, presentationId, ct)));
 
-v1.MapGet("/auth/config", (SecurityPolicySettings posture, AuthOptions opts) =>
-    Results.Ok(new
+v1.MapGet("/setup/status", async (SetupAndLocalAuthService setupSvc, CancellationToken ct) =>
+    Results.Ok(await setupSvc.GetSetupStatusAsync(app.Environment.IsDevelopment(), ct)));
+
+v1.MapPost("/setup/complete", async (
+    CompleteSetupRequest request,
+    RequestUserAccessor accessor,
+    SetupAndLocalAuthService setupSvc,
+    CancellationToken ct) =>
+    ToHttpResult(await setupSvc.CompleteSetupAsync(request, accessor.CorrelationId, ct)));
+
+v1.MapPost("/setup/import-demo", async (
+    RequestUserAccessor accessor,
+    SetupAndLocalAuthService setupSvc,
+    JiraIntegrationOptions jiraOpts,
+    LiveStatusOptions liveOpts,
+    CancellationToken ct) =>
+    ToHttpResult(await setupSvc.ImportDemoDataAsync(
+        accessor.CurrentUser!,
+        app.Environment.IsDevelopment(),
+        jiraOpts,
+        liveOpts,
+        accessor.CorrelationId,
+        ct)));
+
+v1.MapGet("/auth/config", async (
+    SecurityPolicySettings posture,
+    AuthOptions opts,
+    SetupAndLocalAuthService setupSvc,
+    CancellationToken ct) =>
+{
+    var setupStatus = await setupSvc.GetSetupStatusAsync(app.Environment.IsDevelopment(), ct);
+    return Results.Ok(new
     {
-        authMode = posture.OidcConfigured && !posture.EnableSyntheticDevAuth ? "OIDC" : "SyntheticDevAuth",
+        authMode = ResolveAuthMode(app.Environment.IsDevelopment(), posture, opts),
         syntheticDevAuthEnabled = app.Environment.IsDevelopment() && opts.EnableSyntheticDevAuth,
+        localAccountsEnabled = opts.EnableLocalAccounts,
         oidcConfigured = posture.OidcConfigured,
         oidcAuthority = posture.OidcConfigured ? opts.OidcAuthority : null,
         oidcAudience = posture.OidcConfigured ? opts.OidcAudience : null,
-    }));
+        setupRequired = setupStatus.SetupRequired,
+        setupCompleted = setupStatus.SetupCompleted,
+        organizationName = setupStatus.OrganizationName,
+        defaultLanguage = setupStatus.DefaultLanguage,
+        timezone = setupStatus.Timezone,
+        demoImportAllowed = setupStatus.DemoImportAllowed,
+    });
+});
+
+v1.MapPost("/auth/login", async (
+    LocalLoginRequest request,
+    AuthOptions opts,
+    RequestUserAccessor accessor,
+    SetupAndLocalAuthService setupSvc,
+    CancellationToken ct) =>
+{
+    if (!opts.EnableLocalAccounts)
+    {
+        return Results.Json(
+            new ApiErrorResponse("LOCAL_AUTH_DISABLED", "Local account authentication is disabled.", accessor.CorrelationId),
+            statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    return ToHttpResult(await setupSvc.LoginAsync(request, accessor.CorrelationId, ct));
+});
+
+v1.MapPost("/auth/logout", async (
+    HttpContext http,
+    RequestUserAccessor accessor,
+    SetupAndLocalAuthService setupSvc,
+    CancellationToken ct) =>
+{
+    var authHeader = http.Request.Headers.Authorization.FirstOrDefault();
+    var rawToken = !string.IsNullOrWhiteSpace(authHeader) && authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+        ? authHeader["Bearer ".Length..].Trim()
+        : null;
+    await setupSvc.LogoutAsync(rawToken, accessor.CurrentUser, accessor.CorrelationId, ct);
+    return Results.Ok(new { loggedOut = true });
+});
 
 if (app.Environment.IsDevelopment() && authOptions.EnableSyntheticDevAuth)
 {
@@ -681,6 +770,26 @@ v1.MapPost("/relationships", async (
 });
 
 app.Run();
+
+static string ResolveAuthMode(bool isDevelopment, SecurityPolicySettings posture, AuthOptions opts)
+{
+    if (isDevelopment && opts.EnableSyntheticDevAuth)
+    {
+        return "SyntheticDevAuth";
+    }
+
+    if (posture.OidcConfigured && opts.EnableLocalAccounts)
+    {
+        return "OIDC+LocalAuth";
+    }
+
+    if (posture.OidcConfigured)
+    {
+        return "OIDC";
+    }
+
+    return opts.EnableLocalAccounts ? "LocalAuth" : "SyntheticDevAuth";
+}
 
 static IResult BuilderRead<T>(T? result) where T : class => result is null
     ? Results.NotFound(new ApiErrorResponse("DIAGRAM_NOT_FOUND", "Diagram is unavailable."))
